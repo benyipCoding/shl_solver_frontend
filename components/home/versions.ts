@@ -1,4 +1,4 @@
-export type HomepageVersion = 1 | 2;
+export type HomepageVersion = 1 | 2 | 3;
 
 export interface HomepageConfig {
   active_version: HomepageVersion;
@@ -22,8 +22,15 @@ export const HOME_VERSIONS = [
     description:
       "粒子星球、交互轨道与沉浸式深色界面。搜索、筛选，让每一次出发更直接。",
   },
+  {
+    version: 3,
+    name: "灵感工坊",
+    subtitle: "ATELIER",
+    description:
+      "暖纸墨韵与瑞士网格排版，内置实时功能微缩沙盒与自然意图直达，首页即可试玩体验。",
+  },
 ] as const;
 
 export function isHomepageVersion(value: unknown): value is HomepageVersion {
-  return value === 1 || value === 2;
+  return value === 1 || value === 2 || value === 3;
 }

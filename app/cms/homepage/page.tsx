@@ -161,7 +161,7 @@ export default function HomepageManagement() {
           {success}
         </div>
       )}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {HOME_VERSIONS.map((version) => (
           <article
             key={version.version}
@@ -169,10 +169,22 @@ export default function HomepageManagement() {
           >
             <div
               aria-hidden="true"
-              className={`relative flex h-56 flex-col items-center justify-center overflow-hidden border-b ${version.version === 1 ? "border-slate-100 bg-gradient-to-br from-indigo-50 via-white to-violet-50" : "border-white/5 bg-[#0c100d]"}`}
+              className={`relative flex h-56 flex-col items-center justify-center overflow-hidden border-b ${
+                version.version === 1
+                  ? "border-slate-100 bg-gradient-to-br from-indigo-50 via-white to-violet-50"
+                  : version.version === 2
+                    ? "border-white/5 bg-[#0c100d]"
+                    : "border-[#171513]/10 bg-[#f4efe6]"
+              }`}
             >
               <div
-                className={`absolute left-5 top-4 text-[9px] font-semibold tracking-widest ${version.version === 1 ? "text-indigo-500" : "text-lime-200/60"}`}
+                className={`absolute left-5 top-4 text-[9px] font-semibold tracking-widest ${
+                  version.version === 1
+                    ? "text-indigo-500"
+                    : version.version === 2
+                      ? "text-lime-200/60"
+                      : "text-[#d64927]"
+                }`}
               >
                 AI HUB / {version.subtitle}
               </div>
@@ -207,7 +219,7 @@ export default function HomepageManagement() {
                     ))}
                   </div>
                 </>
-              ) : (
+              ) : version.version === 2 ? (
                 <>
                   <div className="absolute -right-8 top-0 h-64 w-64 rounded-full bg-lime-200/5 blur-3xl" />
                   <div className="flex w-full items-center justify-around gap-4 px-7">
@@ -215,7 +227,7 @@ export default function HomepageManagement() {
                       <p className="mb-3 text-[7px] tracking-[.2em] text-lime-200/50">
                         YOUR NEXT POSSIBILITY
                       </p>
-                      <div className="text-3xl font-semibold leading-snug text-[#e9ece5]">
+                      <div className="text-2xl font-semibold leading-snug text-[#e9ece5]">
                         无限可能，
                         <br />
                         <span className="text-[#c3f57b]">即刻接入。</span>
@@ -224,21 +236,82 @@ export default function HomepageManagement() {
                         探索工作空间 ↗
                       </div>
                     </div>
-                    <div className="relative flex h-32 w-32 shrink-0 items-center justify-center rounded-full border border-dashed border-lime-200/20">
+                    <div className="relative flex h-28 w-28 shrink-0 items-center justify-center rounded-full border border-dashed border-lime-200/20">
                       <Orbit
-                        size={110}
+                        size={96}
                         strokeWidth={0.55}
                         className="text-lime-200/70"
                       />
-                      <span className="absolute text-xl font-light text-lime-100">
+                      <span className="absolute text-lg font-light text-lime-100">
                         AI
                       </span>
                     </div>
                   </div>
                 </>
+              ) : (
+                <>
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-40"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(to right, rgba(23,21,19,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(23,21,19,0.08) 1px, transparent 1px)",
+                      backgroundSize: "20px 20px",
+                    }}
+                  />
+                  <div className="relative z-10 flex w-full items-center justify-between gap-3 px-6 pt-3">
+                    <div className="min-w-0">
+                      <p className="mb-2 text-[7px] font-semibold tracking-[.18em] text-[#6f685f]">
+                        ISSUE 03 · LIVE WORKBENCH
+                      </p>
+                      <div className="text-xl font-extrabold leading-tight text-[#171513]">
+                        把复杂思考
+                        <br />
+                        化作<span className="text-[#d64927]">顺手器物</span>。
+                      </div>
+                      <div className="mt-3 flex gap-1.5">
+                        <span className="rounded-full border border-[#d64927]/40 bg-[#d64927]/10 px-2 py-0.5 text-[7px] font-semibold text-[#d64927]">
+                          意图直达
+                        </span>
+                        <span className="rounded-full border border-[#171513]/15 bg-[#fffdf9] px-2 py-0.5 text-[7px] text-[#4e4841]">
+                          实时沙盒
+                        </span>
+                      </div>
+                    </div>
+                    <div className="w-32 shrink-0 overflow-hidden rounded-lg border border-[#171513]/15 bg-[#fffdf9] p-2 shadow-sm">
+                      <div className="mb-1.5 flex items-center justify-between border-b border-[#171513]/10 pb-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#0f766e]" />
+                        <span className="font-mono text-[6px] text-[#6f685f]">
+                          01 · XAU/USD
+                        </span>
+                      </div>
+                      <div className="flex h-12 items-end justify-between gap-1 px-1">
+                        {[42, 60, 50, 74, 65, 88].map((h, i) => (
+                          <span
+                            key={i}
+                            className="w-2 rounded-[1px]"
+                            style={{
+                              height: `${h}%`,
+                              background: i % 3 === 1 ? "#d64927" : "#0f766e",
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-1.5 flex justify-between border-t border-[#171513]/10 pt-1 font-mono text-[6px] text-[#171513]">
+                        <span>+1K 回放</span>
+                        <span className="text-[#0f766e]">+1.84%</span>
+                      </div>
+                    </div>
+                  </div>
+                </>
               )}
               <span
-                className={`absolute bottom-3 right-4 text-[8px] ${version.version === 1 ? "text-slate-400" : "text-lime-200/40"}`}
+                className={`absolute bottom-3 right-4 text-[8px] ${
+                  version.version === 1
+                    ? "text-slate-400"
+                    : version.version === 2
+                      ? "text-lime-200/40"
+                      : "text-[#6f685f]"
+                }`}
               >
                 风格示意 · 点击预览查看完整页面
               </span>
