@@ -1,0 +1,1405 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import toast from "react-hot-toast";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Code2,
+  EyeOff,
+  Flag,
+  HelpCircle,
+  Loader2,
+  Lock,
+  Mic,
+  MicOff,
+  Play,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+  Terminal,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from "lucide-react";
+
+import { useFetch } from "@/context/FetchContext";
+import {
+  CodeExecutionResponse,
+  KaratLanguage,
+  KaratSessionDetail,
+  KaratStateUpdateEvent,
+  TranscriptTurnItem,
+} from "@/interfaces/karat";
+import { consumeSseStream } from "./hooks/sseClient";
+import {
+  AudioChunkPayload,
+  useAudioQueuePlayer,
+} from "./hooks/useAudioQueuePlayer";
+import { RecordedAudioResult, useVoiceRecorder } from "./hooks/useVoiceRecorder";
+
+const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full items-center justify-center bg-[#1e1e1e] text-slate-400 text-sm">
+      <Loader2 className="w-4 h-4 animate-spin mr-2" />
+      Loading Karat Studio Editor...
+    </div>
+  ),
+});
+
+interface Props {
+  initialSession: KaratSessionDetail;
+}
+
+const PHASE_STEPS = [
+  { key: "DISCUSSION", label: "Discussion" },
+  { key: "CODING_P1", label: "Part 1" },
+  { key: "CODING_P2", label: "Part 2" },
+  { key: "CODING_P3", label: "Part 3" },
+  { key: "WRAP_UP", label: "Wrap-Up" },
+];
+
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function monacoLanguage(lang: string): string {
+  if (lang === "python") return "python";
+  if (lang === "typescript") return "typescript";
+  if (lang === "javascript") return "javascript";
+  if (lang === "java") return "java";
+  if (lang === "go") return "go";
+  if (lang === "sql") return "sql";
+  return "plaintext";
+}
+
+export default function KaratStudioWorkspace({ initialSession }: Props) {
+  const router = useRouter();
+  const { customFetch } = useFetch();
+
+  const [session, setSession] = useState<KaratSessionDetail>(initialSession);
+  const [remainingSec, setRemainingSec] = useState<number>(
+    initialSession.remaining_seconds
+  );
+  const [activePartTab, setActivePartTab] = useState<number>(
+    Math.max(1, initialSession.unlocked_part || 1)
+  );
+  const [language, setLanguage] = useState<KaratLanguage>(initialSession.language);
+  const [codeByPart, setCodeByPart] = useState<Record<string, string>>(
+    initialSession.latest_code_by_part || {}
+  );
+  const [transcript, setTranscript] = useState<TranscriptTurnItem[]>(
+    initialSession.transcript || []
+  );
+
+  // Voice & AI Streaming states
+  const [aiStatus, setAiStatus] = useState<
+    "idle" | "transcribing" | "thinking" | "speaking"
+  >("idle");
+  const [streamingAiText, setStreamingAiText] = useState<string>("");
+  const [micMode, setMicMode] = useState<"ptt" | "vad">(
+    initialSession.phase === "DISCUSSION" ? "vad" : "ptt"
+  );
+  const [textInput, setTextInput] = useState<string>("");
+  const [showSubtitlesInPractice, setShowSubtitlesInPractice] = useState(true);
+  const [activeGlossaryTerm, setActiveGlossaryTerm] = useState<string | null>(null);
+
+  // Code Execution states
+  const [isRunningCode, setIsRunningCode] = useState(false);
+  const [isSubmittingTests, setIsSubmittingTests] = useState(false);
+  const [execResult, setExecResult] = useState<CodeExecutionResponse | null>(null);
+  const [consoleTab, setConsoleTab] = useState<"output" | "tests">("output");
+
+  // Evaluation Overlay states
+  const [isFinishing, setIsFinishing] = useState(false);
+  const [evalMessage, setEvalMessage] = useState<string>("");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const lastCandidateSpeechAtRef = useRef<number>(Date.now());
+  const nudgedPartsRef = useRef<Set<number>>(new Set());
+  const firedCheckpointsRef = useRef<Set<string>>(new Set());
+  const greetedRef = useRef<boolean>(false);
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const codeByPartRef = useRef(codeByPart);
+  codeByPartRef.current = codeByPart;
+
+  const isZh = session.interview_language === "zh";
+  const { isSpeaking, enqueueChunk, stopAll } = useAudioQueuePlayer(
+    isZh ? "zh-CN" : "en-US"
+  );
+
+  useEffect(() => {
+    if (isSpeaking) {
+      setAiStatus("speaking");
+    } else if (aiStatus === "speaking") {
+      setAiStatus("idle");
+    }
+  }, [isSpeaking, aiStatus]);
+
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [transcript, streamingAiText]);
+
+  const elapsedSec = useMemo(
+    () => Math.max(0, session.duration_seconds - remainingSec),
+    [session.duration_seconds, remainingSec]
+  );
+
+  const activePartObj = useMemo(
+    () =>
+      session.unlocked_parts.find((p) => p.part_number === activePartTab) ||
+      session.unlocked_parts[session.unlocked_parts.length - 1] ||
+      null,
+    [session.unlocked_parts, activePartTab]
+  );
+
+  const currentCode = useMemo(() => {
+    const key = String(activePartTab);
+    if (codeByPart[key] !== undefined) return codeByPart[key];
+    return activePartObj?.starter_code?.[language] || "";
+  }, [activePartTab, codeByPart, activePartObj, language]);
+
+  const handleSseEvent = useCallback(
+    (event: string, data: Record<string, unknown>) => {
+      if (event === "user_transcript") {
+        const turn: TranscriptTurnItem = {
+          seq: Number(data.seq || Date.now()),
+          role: "candidate",
+          phase: String(data.phase || session.phase),
+          text: String(data.text || ""),
+          hint_level: 0,
+          elapsed_seconds: Number(data.elapsed_seconds || 0),
+        };
+        setTranscript((prev) => [...prev, turn]);
+        setAiStatus("thinking");
+        lastCandidateSpeechAtRef.current = Date.now();
+      } else if (event === "ai_text_delta") {
+        const piece = String(data.text || "");
+        setStreamingAiText((prev) => (prev ? `${prev} ${piece}` : piece));
+      } else if (event === "ai_audio_chunk") {
+        enqueueChunk(data as unknown as AudioChunkPayload);
+      } else if (event === "state_update") {
+        const upd = data as unknown as KaratStateUpdateEvent;
+        const prevUnlocked = session.unlocked_part;
+        setSession((prev) => ({
+          ...prev,
+          phase: upd.phase,
+          unlocked_part: upd.unlocked_part,
+          discussion_index: upd.discussion_index,
+          hint_count: upd.hint_count,
+          current_discussion_prompt: upd.current_discussion_prompt,
+          unlocked_parts: upd.unlocked_parts,
+        }));
+        setRemainingSec(upd.remaining_seconds);
+        if (upd.ai_full_text) {
+          setTranscript((prev) => [
+            ...prev,
+            {
+              seq: upd.ai_seq || Date.now(),
+              role: "interviewer",
+              phase: upd.phase,
+              text: upd.ai_full_text,
+              hint_level: upd.hint_level || 0,
+              elapsed_seconds: upd.elapsed_seconds || 0,
+            },
+          ]);
+        }
+        setStreamingAiText("");
+
+        // Auto-switch to newly unlocked coding part and pre-populate starter code if empty
+        if (upd.unlocked_part > prevUnlocked && upd.unlocked_part >= 1) {
+          setActivePartTab(upd.unlocked_part);
+          setMicMode("ptt"); // Switch to Push-to-Talk during coding to avoid keyboard noise
+          const newPart = upd.unlocked_parts.find(
+            (p) => p.part_number === upd.unlocked_part
+          );
+          if (newPart) {
+            setCodeByPart((prev) => {
+              const k = String(upd.unlocked_part);
+              if (prev[k]) return prev;
+              return {
+                ...prev,
+                [k]:
+                  newPart.starter_code[language] ||
+                  Object.values(newPart.starter_code)[0] ||
+                  "",
+              };
+            });
+          }
+          toast.success(
+            isZh
+              ? `已解锁 Coding Part ${upd.unlocked_part}，请先读题并用中文口述思路`
+              : `已解锁 Coding Part ${upd.unlocked_part}，请先阅读英文题干并用英文复述思路`
+          );
+        }
+      } else if (event === "empty_speech") {
+        toast(String(data.message || "未检测到清晰人声，请重试"), { icon: "🎙️" });
+        setAiStatus("idle");
+      } else if (event === "error") {
+        toast.error(String(data.message || "语音交互出现异常"));
+        setAiStatus("idle");
+      } else if (event === "done") {
+        setStreamingAiText("");
+        setAiStatus((cur) => (cur === "speaking" ? "speaking" : "idle"));
+      }
+    },
+    [enqueueChunk, language, session.phase, session.unlocked_part]
+  );
+
+  const sendProactiveEvent = useCallback(
+    async (
+      eventType:
+        | "SESSION_START"
+        | "CODE_RUN_RESULT"
+        | "PART_SUBMITTED"
+        | "SILENCE_NUDGE"
+        | "TIME_CHECKPOINT"
+        | "REQUEST_HINT"
+        | "ADVANCE_PHASE",
+      extra?: Record<string, unknown>
+    ) => {
+      if (abortRef.current) abortRef.current.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setAiStatus("thinking");
+      setStreamingAiText("");
+
+      try {
+        const resp = await customFetch(
+          `/api/karat/sessions/${session.session_uid}/event`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              event_type: eventType,
+              code: codeByPartRef.current[String(activePartTab)] || "",
+              language,
+              part_number: activePartTab,
+              elapsed_seconds: elapsedSec,
+              ...extra,
+            }),
+            signal: ctrl.signal,
+          },
+          true
+        );
+        await consumeSseStream(resp, (msg) =>
+          handleSseEvent(msg.event, msg.data)
+        );
+      } catch (err) {
+        if (!(err instanceof Error && err.name === "AbortError")) {
+          toast.error(err instanceof Error ? err.message : "AI 响应失败");
+        }
+        setAiStatus("idle");
+      }
+    },
+    [activePartTab, customFetch, elapsedSec, handleSseEvent, language, session.session_uid]
+  );
+
+  const sendCandidateTurn = useCallback(
+    async (payload: { audio?: RecordedAudioResult; text?: string }) => {
+      if (abortRef.current) abortRef.current.abort();
+      stopAll();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setAiStatus(payload.audio ? "transcribing" : "thinking");
+      setStreamingAiText("");
+
+      const form = new FormData();
+      if (payload.audio) {
+        const ext = payload.audio.mimeType.includes("mp4")
+          ? "m4a"
+          : payload.audio.mimeType.includes("ogg")
+            ? "ogg"
+            : "webm";
+        form.append("audio", payload.audio.blob, `speech.${ext}`);
+      }
+      if (payload.text) {
+        form.append("text", payload.text);
+      }
+      form.append("code", codeByPartRef.current[String(activePartTab)] || "");
+      form.append("language", language);
+      form.append("part_number", String(activePartTab));
+      if (execResult) {
+        form.append(
+          "last_run_summary",
+          `Passed: ${execResult.passed_tests}/${execResult.total_tests}\nStdout: ${execResult.stdout.slice(0, 300)}\nStderr: ${execResult.stderr.slice(0, 300)}`
+        );
+      }
+
+      try {
+        const resp = await customFetch(
+          `/api/karat/sessions/${session.session_uid}/turn`,
+          {
+            method: "POST",
+            body: form,
+            signal: ctrl.signal,
+          },
+          true
+        );
+        await consumeSseStream(resp, (msg) =>
+          handleSseEvent(msg.event, msg.data)
+        );
+      } catch (err) {
+        if (!(err instanceof Error && err.name === "AbortError")) {
+          toast.error(err instanceof Error ? err.message : "发送发言失败");
+        }
+        setAiStatus("idle");
+      }
+    },
+    [
+      activePartTab,
+      customFetch,
+      execResult,
+      handleSseEvent,
+      language,
+      session.session_uid,
+      stopAll,
+    ]
+  );
+
+  const recorder = useVoiceRecorder({
+    autoStopOnSilence: micMode === "vad",
+    silenceDurationMs: 1850,
+    onAutoStop: (res) => {
+      sendCandidateTurn({ audio: res });
+    },
+  });
+
+  // Start session & trigger AI welcome once when entering a fresh session
+  useEffect(() => {
+    if (greetedRef.current) return;
+    greetedRef.current = true;
+    (async () => {
+      if (session.phase === "LOBBY") {
+        const res = await customFetch(
+          `/api/karat/sessions/${session.session_uid}/start`,
+          { method: "POST" },
+          true
+        );
+        if (res.ok) {
+          const started: KaratSessionDetail = await res.json();
+          setSession(started);
+          setRemainingSec(started.remaining_seconds);
+          if (started.unlocked_part >= 1) setActivePartTab(started.unlocked_part);
+          if (started.transcript.length === 0) {
+            sendProactiveEvent("SESSION_START");
+          }
+        }
+      } else if (
+        session.transcript.length === 0 &&
+        session.phase !== "COMPLETED" &&
+        session.phase !== "EVALUATING"
+      ) {
+        sendProactiveEvent("SESSION_START");
+      }
+    })();
+  }, [customFetch, sendProactiveEvent, session.phase, session.session_uid, session.transcript.length]);
+
+  // Countdown clock & time checkpoint nudges
+  useEffect(() => {
+    if (
+      session.phase === "LOBBY" ||
+      session.phase === "COMPLETED" ||
+      session.phase === "EVALUATING"
+    ) {
+      return;
+    }
+    const id = setInterval(() => {
+      setRemainingSec((prev) => {
+        const next = Math.max(0, prev - 1);
+        if (next === 300 && !firedCheckpointsRef.current.has("5min")) {
+          firedCheckpointsRef.current.add("5min");
+          sendProactiveEvent("TIME_CHECKPOINT", {
+            note: "Only 5 minutes remaining. Wrap up current part and ask complexity soon.",
+          });
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [sendProactiveEvent, session.phase]);
+
+  // Think-aloud silence nudge during active coding (once per Part after 120s quiet)
+  useEffect(() => {
+    if (!session.phase.startsWith("CODING_")) return;
+    const id = setInterval(() => {
+      const quietMs = Date.now() - lastCandidateSpeechAtRef.current;
+      if (
+        quietMs >= 120_000 &&
+        aiStatus === "idle" &&
+        !recorder.isRecording &&
+        !nudgedPartsRef.current.has(activePartTab)
+      ) {
+        nudgedPartsRef.current.add(activePartTab);
+        sendProactiveEvent("SILENCE_NUDGE");
+      }
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [activePartTab, aiStatus, recorder.isRecording, sendProactiveEvent, session.phase]);
+
+  // Debounced auto-save code snapshot every 20s when typing
+  useEffect(() => {
+    if (session.unlocked_part < 1) return;
+    const timer = setTimeout(() => {
+      customFetch(
+        `/api/karat/sessions/${session.session_uid}/snapshot`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            part_number: activePartTab,
+            language,
+            code: currentCode,
+            elapsed_seconds: elapsedSec,
+          }),
+        },
+        false
+      ).catch(() => {});
+    }, 20_000);
+    return () => clearTimeout(timer);
+  }, [activePartTab, currentCode, customFetch, elapsedSec, language, session.session_uid, session.unlocked_part]);
+
+  // Keyboard shortcut Alt+Space for Push-to-Talk
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.code === "Space" && !e.repeat && micMode === "ptt") {
+        e.preventDefault();
+        if (!recorder.isRecording && aiStatus === "idle") {
+          stopAll();
+          recorder.startRecording();
+        }
+      }
+    };
+    const onKeyUp = async (e: KeyboardEvent) => {
+      if (e.code === "Space" && micMode === "ptt" && recorder.isRecording) {
+        e.preventDefault();
+        const result = await recorder.stopRecording();
+        if (result) sendCandidateTurn({ audio: result });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [aiStatus, micMode, recorder, sendCandidateTurn, stopAll]);
+
+  const handleLanguageChange = (newLang: KaratLanguage) => {
+    setLanguage(newLang);
+    if (activePartObj?.starter_code?.[newLang]) {
+      const k = String(activePartTab);
+      const currentStarter = activePartObj.starter_code[language] || "";
+      if (!codeByPart[k] || codeByPart[k].trim() === currentStarter.trim()) {
+        setCodeByPart((prev) => ({
+          ...prev,
+          [k]: activePartObj.starter_code[newLang],
+        }));
+      }
+    }
+  };
+
+  const handleResetStarterCode = () => {
+    if (!activePartObj?.starter_code?.[language]) return;
+    setCodeByPart((prev) => ({
+      ...prev,
+      [String(activePartTab)]: activePartObj.starter_code[language],
+    }));
+    toast("已重置当前 Part 初始模板代码");
+  };
+
+  const handleRunCode = async () => {
+    setIsRunningCode(true);
+    setConsoleTab("output");
+    try {
+      const res = await customFetch(
+        `/api/karat/sessions/${session.session_uid}/run`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            part_number: activePartTab,
+            language,
+            code: currentCode,
+            elapsed_seconds: elapsedSec,
+          }),
+        },
+        true
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "代码执行失败");
+        return;
+      }
+      setExecResult(data);
+    } catch {
+      toast.error("无法连接到代码执行沙箱");
+    } finally {
+      setIsRunningCode(false);
+    }
+  };
+
+  const handleSubmitVisibleTests = async () => {
+    setIsSubmittingTests(true);
+    setConsoleTab("tests");
+    try {
+      const res = await customFetch(
+        `/api/karat/sessions/${session.session_uid}/submit-part`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            part_number: activePartTab,
+            language,
+            code: currentCode,
+            elapsed_seconds: elapsedSec,
+          }),
+        },
+        true
+      );
+      const data: CodeExecutionResponse & { error?: string } = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "样例测试运行失败");
+        return;
+      }
+      setExecResult(data);
+      if (data.total_tests > 0 && data.passed_tests === data.total_tests) {
+        toast.success(`Part ${activePartTab} 可见样例全部通过 (${data.passed_tests}/${data.total_tests})！`);
+      } else {
+        toast(`样例通过 ${data.passed_tests}/${data.total_tests}`, { icon: "🧪" });
+      }
+      // Notify AI Interviewer so it reacts naturally (asks complexity or helps debug)
+      sendProactiveEvent("PART_SUBMITTED", {
+        passed_tests: data.passed_tests,
+        total_tests: data.total_tests,
+        stdout: data.stdout,
+        stderr: data.stderr,
+      });
+    } catch {
+      toast.error("样例测试执行异常");
+    } finally {
+      setIsSubmittingTests(false);
+    }
+  };
+
+  const handleBargeIn = () => {
+    if (abortRef.current) abortRef.current.abort();
+    stopAll();
+    setAiStatus("idle");
+    setStreamingAiText("");
+  };
+
+  const handleFinishAndEvaluate = async () => {
+    if (isFinishing) return;
+    const confirmed = window.confirm(
+      "确定结束本次 Karat 模拟考试并进入 AI 评级与英语复盘吗？提交后将自动运行全部隐藏测试用例。"
+    );
+    if (!confirmed) return;
+
+    handleBargeIn();
+    recorder.cancelRecording();
+    setIsFinishing(true);
+    setEvalMessage("正在提交最终代码并运行全部隐藏测试用例...");
+
+    try {
+      const res = await customFetch(
+        `/api/karat/sessions/${session.session_uid}/finish`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            latest_code_by_part: codeByPartRef.current,
+            language,
+            elapsed_seconds: elapsedSec,
+            abandoned: false,
+          }),
+        },
+        true
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "交卷失败");
+        setIsFinishing(false);
+        return;
+      }
+
+      const taskId = data.task_id;
+      if (!taskId) {
+        router.push(`/karat/report/${session.session_uid}`);
+        return;
+      }
+
+      setEvalMessage(
+        "AI 考官正在综合评估隐藏用例、复杂度分析与全英文沟通表现（约 15–30 秒）..."
+      );
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 2500));
+        const pollRes = await customFetch(`/api/karat/task/${taskId}`, {}, true);
+        if (!pollRes.ok) continue;
+        const pollData = await pollRes.json();
+        if (pollData.status === "COMPLETED") {
+          router.push(`/karat/report/${session.session_uid}`);
+          return;
+        }
+        if (pollData.status === "FAILED") {
+          toast.error(`评估失败：${pollData.error || "未知错误"}`);
+          setIsFinishing(false);
+          return;
+        }
+      }
+      router.push(`/karat/report/${session.session_uid}`);
+    } catch {
+      toast.error("交卷评估过程出错，请稍后在历史记录中查看");
+      setIsFinishing(false);
+    }
+  };
+
+  const handleTextSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    const msg = textInput.trim();
+    if (!msg) return;
+    setTextInput("");
+    sendCandidateTurn({ text: msg });
+  };
+
+  const isExamMode = session.mode === "exam";
+  const timeDanger = remainingSec <= 300;
+  const timeWarn = remainingSec <= 600 && !timeDanger;
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-950 text-slate-100 select-none">
+      {/* Top Bar: Karat Studio Header */}
+      <header className="min-h-16 py-2 shrink-0 border-b border-slate-800 bg-slate-900/95 px-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/karat"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            title="返回大厅"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm font-semibold tracking-wide">
+              KARAT STUDIO
+            </span>
+            <span className="font-semibold text-base truncate max-w-[260px]">
+              {session.question_title}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded text-sm font-medium border ${
+                isZh
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                  : "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
+              }`}
+            >
+              {isZh ? "中文模拟" : "EN 全英文"}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded text-sm font-medium border ${
+                isExamMode
+                  ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                  : "bg-sky-500/15 text-sky-300 border-sky-500/30"
+              }`}
+            >
+              {isExamMode ? "Exam 全真模式" : "Practice 训练模式"}
+            </span>
+          </div>
+        </div>
+
+        {/* Phase Stepper */}
+        <div className="hidden xl:flex items-center gap-1.5 text-sm">
+          {PHASE_STEPS.map((step, i) => {
+            const active = session.phase === step.key;
+            const passed =
+              (step.key === "DISCUSSION" && session.unlocked_part >= 1) ||
+              (step.key === "CODING_P1" && session.unlocked_part >= 2) ||
+              (step.key === "CODING_P2" && session.unlocked_part >= 3) ||
+              (step.key === "CODING_P3" && session.phase === "WRAP_UP");
+            return (
+              <React.Fragment key={step.key}>
+                <span
+                  className={`px-2.5 py-1 rounded-full font-medium transition ${
+                    active
+                      ? "bg-indigo-600 text-white shadow-sm shadow-indigo-500/30"
+                      : passed
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-slate-800 text-slate-400"
+                  }`}
+                >
+                  {step.label}
+                </span>
+                {i < PHASE_STEPS.length - 1 && (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+
+        {/* Clock & Actions */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {/* AI Voice State Indicator */}
+          <div
+            className={`hidden md:flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium border ${
+              aiStatus === "speaking"
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                : aiStatus === "thinking" || aiStatus === "transcribing"
+                  ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                  : "bg-slate-800 border-slate-700 text-slate-400"
+            }`}
+          >
+            {aiStatus === "speaking" ? (
+              <>
+                <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+                IE Speaking...
+              </>
+            ) : aiStatus === "transcribing" ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Transcribing...
+              </>
+            ) : aiStatus === "thinking" ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                IE Thinking...
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                IE Listening
+              </>
+            )}
+          </div>
+
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-mono text-sm font-bold border ${
+              timeDanger
+                ? "bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse"
+                : timeWarn
+                  ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
+                  : "bg-slate-800 border-slate-700 text-slate-100"
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            {formatClock(remainingSec)}
+          </div>
+
+          <button
+            onClick={() => sendProactiveEvent("REQUEST_HINT")}
+            disabled={aiStatus !== "idle"}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sm text-amber-300 border border-slate-700 flex items-center gap-1 transition"
+            title="向面试官请求轻量提示（会计入 Hint 次数）"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            Hint ({session.hint_count})
+          </button>
+
+          <button
+            onClick={() => sendProactiveEvent("ADVANCE_PHASE")}
+            disabled={aiStatus !== "idle" || session.phase === "WRAP_UP"}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sm text-slate-200 border border-slate-700 transition"
+            title="主动推进到下一问答或解锁下一编程子问"
+          >
+            Next Stage
+          </button>
+
+          <button
+            onClick={handleFinishAndEvaluate}
+            disabled={isFinishing}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            交卷评估
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+        {/* LEFT PANE: Problem Statement + Live Conversation */}
+        <section className="w-full lg:w-[43%] h-1/2 lg:h-full border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col min-h-0 bg-slate-925">
+          {/* Part Tabs */}
+          <div className="min-h-12 py-1.5 shrink-0 px-3 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {session.phase === "DISCUSSION" && (
+                <span className="px-3 py-1 rounded-md text-sm font-semibold bg-indigo-600/20 text-indigo-300 border border-indigo-500/30">
+                  Discussion Q{session.discussion_index + 1}/{Math.max(1, session.total_discussions)}
+                </span>
+              )}
+              {Array.from({ length: session.total_parts }, (_, idx) => idx + 1).map(
+                (pNum) => {
+                  const unlocked = pNum <= session.unlocked_part;
+                  const active = unlocked && activePartTab === pNum;
+                  return (
+                    <button
+                      key={pNum}
+                      disabled={!unlocked}
+                      onClick={() => setActivePartTab(pNum)}
+                      className={`px-3 py-1 rounded-md text-sm font-medium flex items-center gap-1.5 transition ${
+                        active
+                          ? "bg-indigo-600 text-white"
+                          : unlocked
+                            ? "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                            : "bg-slate-900 text-slate-600 cursor-not-allowed border border-slate-800"
+                      }`}
+                    >
+                      {!unlocked && <Lock className="w-3 h-3" />}
+                      Part {pNum}
+                    </button>
+                  );
+                }
+              )}
+            </div>
+
+            {!isExamMode && (
+              <button
+                onClick={() => setShowSubtitlesInPractice((v) => !v)}
+                className="text-sm text-slate-400 hover:text-slate-200 underline shrink-0"
+              >
+                {showSubtitlesInPractice ? "隐藏字幕" : "显示字幕"}
+              </button>
+            )}
+          </div>
+
+          {/* English Prompt Area */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-5 select-text">
+            {session.unlocked_part === 0 ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-5 space-y-3">
+                  <div className="text-sm uppercase tracking-wider text-indigo-300 font-semibold">
+                    {isZh
+                      ? "阶段一 · 专业技术问答（全中文流程模拟）"
+                      : "Phase 1 · Technical Discussion (English Only)"}
+                  </div>
+                  <p className="text-base leading-relaxed text-slate-100">
+                    {session.current_discussion_prompt ||
+                      (isZh
+                        ? "请仔细听取 Karat 面试官提问，并用中文清晰阐述你的技术方案与权衡。"
+                        : "Listen carefully to the Karat Interview Engineer and answer in English.")}
+                  </p>
+                  <p className="text-sm text-slate-400">
+                    {isZh
+                      ? "答题技巧：先直奔核心结论，再解释具体落地方案，最后补充边界异常或性能权衡。"
+                      : "Tip: Structure your spoken answer clearly — state the core issue first, explain your concrete fix, and mention trade-offs."}
+                  </p>
+                </div>
+              </div>
+            ) : activePartObj ? (
+              <div className="space-y-4">
+                <h2 className="text-lg font-bold text-white tracking-tight">
+                  {activePartObj.title}
+                </h2>
+                <div className="prose prose-invert prose-base max-w-none prose-pre:bg-slate-900 prose-pre:border prose-pre:border-slate-800 prose-code:text-emerald-300 prose-headings:text-slate-100 text-slate-200 leading-relaxed">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {activePartObj.prompt_markdown_en}
+                  </ReactMarkdown>
+                </div>
+
+                {/* Practice Mode English-to-English Glossary */}
+                {!isExamMode &&
+                  Object.keys(activePartObj.glossary_en || {}).length > 0 && (
+                    <div className="pt-3 border-t border-slate-800 space-y-2">
+                      <div className="text-sm font-semibold text-sky-300 uppercase tracking-wide">
+                        {isZh
+                          ? "训练模式 · 关键术语速查（点击查看解释）"
+                          : "Practice Mode · English Terminology Glossary (Click to inspect)"}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(activePartObj.glossary_en).map(
+                          ([term, def]) => (
+                            <button
+                              key={term}
+                              onClick={() =>
+                                setActiveGlossaryTerm(
+                                  activeGlossaryTerm === term ? null : term
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-full text-sm border transition ${
+                                activeGlossaryTerm === term
+                                  ? "bg-sky-500/20 border-sky-400 text-sky-200"
+                                  : "bg-slate-900 border-slate-700 text-slate-300 hover:border-sky-500/50"
+                              }`}
+                              title={def}
+                            >
+                              {term}
+                            </button>
+                          )
+                        )}
+                      </div>
+                      {activeGlossaryTerm &&
+                        activePartObj.glossary_en[activeGlossaryTerm] && (
+                          <div className="rounded-lg bg-sky-950/40 border border-sky-500/30 p-3 text-sm text-sky-100">
+                            <span className="font-semibold">{activeGlossaryTerm}:</span>{" "}
+                            {activePartObj.glossary_en[activeGlossaryTerm]}
+                          </div>
+                        )}
+                    </div>
+                  )}
+              </div>
+            ) : null}
+
+            {/* Live Transcript / Subtitles Panel */}
+            <div className="pt-4 border-t border-slate-800">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                  Live Interview Audio Log
+                </span>
+                {isExamMode && (
+                  <span className="flex items-center gap-1 text-sm text-rose-300">
+                    <EyeOff className="w-3 h-3" />
+                    Exam Mode: Live subtitles hidden
+                  </span>
+                )}
+              </div>
+
+              {isExamMode ? (
+                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400 flex items-start gap-2.5">
+                  <Volume2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    {isZh ? (
+                      <>
+                        全真模拟模式已隐藏实时字幕，以模拟真实考场纯语音沟通。若未听清，可直接说{" "}
+                        <span className="text-slate-200 font-medium">
+                          &quot;不好意思，可以再重复一遍吗？&quot;
+                        </span>{" "}
+                        — 完整逐字稿将在考后报告中解锁。
+                      </>
+                    ) : (
+                      <>
+                        全真模拟模式已隐藏实时字幕，以锻炼真实 Karat 英文听力。若未听清，可直接开口说{" "}
+                        <span className="text-slate-200 font-medium">
+                          &quot;Could you please repeat that?&quot;
+                        </span>{" "}
+                        — 完整逐字稿和口语诊断将在考后报告中解锁。
+                      </>
+                    )}
+                  </div>
+                </div>
+              ) : showSubtitlesInPractice ? (
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {transcript.map((turn) => (
+                    <div
+                      key={`${turn.seq}-${turn.role}`}
+                      className={`rounded-lg px-3 py-2 text-sm leading-relaxed ${
+                        turn.role === "interviewer"
+                          ? "bg-slate-900 border border-slate-800 text-slate-200"
+                          : "bg-indigo-950/50 border border-indigo-500/30 text-indigo-100 ml-6"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-sm uppercase tracking-wide mb-1 opacity-70">
+                        <span>
+                          {turn.role === "interviewer"
+                            ? "Karat Interview Engineer"
+                            : "You"}
+                        </span>
+                        <span>{formatClock(turn.elapsed_seconds)}</span>
+                      </div>
+                      <p>{turn.text}</p>
+                    </div>
+                  ))}
+                  {streamingAiText && (
+                    <div className="rounded-lg px-3 py-2 text-sm leading-relaxed bg-slate-900 border border-emerald-500/30 text-emerald-100">
+                      <div className="text-sm uppercase tracking-wide mb-1 text-emerald-400">
+                        Karat Interview Engineer (speaking...)
+                      </div>
+                      <p>{streamingAiText}</p>
+                    </div>
+                  )}
+                  <div ref={transcriptEndRef} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT PANE: Monaco Editor + Console */}
+        <section className="w-full lg:w-[57%] h-1/2 lg:h-full flex flex-col min-h-0 bg-[#1e1e1e]">
+          {/* Editor Toolbar */}
+          <div className="min-h-12 py-1.5 shrink-0 px-3 border-b border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-emerald-400" />
+              <select
+                value={language}
+                onChange={(e) =>
+                  handleLanguageChange(e.target.value as KaratLanguage)
+                }
+                className="bg-slate-800 border border-slate-700 text-slate-100 text-sm rounded-md px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                {session.supported_languages.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleResetStarterCode}
+                disabled={session.unlocked_part < 1}
+                className="px-2 py-1 rounded text-sm text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1 transition"
+                title="重置当前 Part 模板代码"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleRunCode}
+                disabled={isRunningCode || session.unlocked_part < 1}
+                className="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-sm font-medium text-slate-100 flex items-center gap-1.5 transition"
+              >
+                {isRunningCode ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                Run Code
+              </button>
+              <button
+                onClick={handleSubmitVisibleTests}
+                disabled={isSubmittingTests || session.unlocked_part < 1}
+                className="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-sm font-semibold text-white flex items-center gap-1.5 transition"
+              >
+                {isSubmittingTests ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                Run Sample Tests
+              </button>
+            </div>
+          </div>
+
+          {/* Monaco Code Editor */}
+          <div className="flex-1 min-h-0 relative">
+            {session.unlocked_part < 1 && (
+              <div className="absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-[1px] flex flex-col items-center justify-center text-center p-6">
+                <Lock className="w-8 h-8 text-indigo-400 mb-3" />
+                <p className="text-sm font-semibold text-white">
+                  Coding Editor Unlocks After Technical Discussion
+                </p>
+                <p className="text-sm text-slate-400 mt-1 max-w-md">
+                  Answer the English discussion questions first. Once finished (or click &quot;Next Stage&quot;), Part 1 unlocks here automatically.
+                </p>
+              </div>
+            )}
+            <MonacoEditor
+              height="100%"
+              language={monacoLanguage(language)}
+              theme="vs-dark"
+              value={currentCode}
+              onChange={(val) =>
+                setCodeByPart((prev) => ({
+                  ...prev,
+                  [String(activePartTab)]: val ?? "",
+                }))
+              }
+              options={{
+                minimap: { enabled: false },
+                fontSize: 15,
+                tabSize: 4,
+                automaticLayout: true,
+                quickSuggestions: false,
+                suggestOnTriggerCharacters: false,
+                parameterHints: { enabled: false },
+                inlineSuggest: { enabled: false },
+                wordWrap: "on",
+                scrollBeyondLastLine: false,
+                padding: { top: 12 },
+              }}
+            />
+          </div>
+
+          {/* Bottom Console Output & Test Results */}
+          <div className="h-52 shrink-0 border-t border-slate-800 bg-slate-950 flex flex-col">
+            <div className="min-h-10 py-1.5 px-3 border-b border-slate-800 flex items-center justify-between text-sm">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setConsoleTab("output")}
+                  className={`flex items-center gap-1 font-medium ${
+                    consoleTab === "output" ? "text-white" : "text-slate-500"
+                  }`}
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  Console Output
+                </button>
+                <button
+                  onClick={() => setConsoleTab("tests")}
+                  className={`flex items-center gap-1 font-medium ${
+                    consoleTab === "tests" ? "text-white" : "text-slate-500"
+                  }`}
+                >
+                  Sample Tests
+                  {execResult && execResult.total_tests > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-sm ${
+                        execResult.passed_tests === execResult.total_tests
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "bg-amber-500/20 text-amber-300"
+                      }`}
+                    >
+                      {execResult.passed_tests}/{execResult.total_tests}
+                    </span>
+                  )}
+                </button>
+              </div>
+              {execResult && (
+                <span className="text-sm text-slate-400 font-mono">
+                  {execResult.runtime_ms}ms · exit {execResult.exit_code}
+                </span>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 font-mono text-sm select-text">
+              {!execResult ? (
+                <p className="text-slate-500">
+                  Click &quot;Run Code&quot; to execute your script with print/console.log debugging, or &quot;Run Sample Tests&quot; to verify Part {activePartTab} assertions.
+                </p>
+              ) : consoleTab === "output" ? (
+                <div className="space-y-2">
+                  {execResult.timed_out && (
+                    <div className="text-rose-400 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5" /> Execution timed out!
+                    </div>
+                  )}
+                  {execResult.stdout && (
+                    <pre className="whitespace-pre-wrap text-slate-200">
+                      {execResult.stdout}
+                    </pre>
+                  )}
+                  {execResult.stderr && (
+                    <pre className="whitespace-pre-wrap text-rose-400">
+                      {execResult.stderr}
+                    </pre>
+                  )}
+                  {!execResult.stdout && !execResult.stderr && (
+                    <span className="text-slate-500">(No output)</span>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {execResult.cases.length === 0 ? (
+                    <span className="text-slate-500">
+                      No structured test results yet. Click &quot;Run Sample Tests&quot;.
+                    </span>
+                  ) : (
+                    execResult.cases.map((c) => (
+                      <div
+                        key={c.name}
+                        className={`rounded px-2.5 py-1.5 border ${
+                          c.passed
+                            ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-200"
+                            : "bg-rose-950/30 border-rose-500/30 text-rose-200"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            {c.passed ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                            )}
+                            {c.name}
+                          </span>
+                          <span className="text-sm opacity-70">
+                            {c.runtime_ms}ms
+                          </span>
+                        </div>
+                        {!c.passed && (
+                          <div className="mt-1 text-sm space-y-0.5 text-slate-300">
+                            {c.error ? (
+                              <div className="text-rose-300 whitespace-pre-wrap">
+                                {c.error}
+                              </div>
+                            ) : (
+                              <>
+                                <div>Expected: {c.expected}</div>
+                                <div>Actual: {c.actual}</div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Bottom Voice Control Dock */}
+      <footer className="min-h-[72px] py-2 shrink-0 border-t border-slate-800 bg-slate-900 px-4 flex flex-wrap items-center justify-between gap-4">
+        {/* Mic Mode Switch */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700 text-sm">
+            <button
+              onClick={() => setMicMode("ptt")}
+              className={`px-2.5 py-1 rounded-md transition ${
+                micMode === "ptt"
+                  ? "bg-indigo-600 text-white font-medium"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="按住说话（编码时防键盘杂音）"
+            >
+              按住发言 PTT
+            </button>
+            <button
+              onClick={() => setMicMode("vad")}
+              className={`px-2.5 py-1 rounded-md transition ${
+                micMode === "vad"
+                  ? "bg-indigo-600 text-white font-medium"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="点击开口，停顿 1.8 秒自动发送"
+            >
+              自动静音停 VAD
+            </button>
+          </div>
+        </div>
+
+        {/* Center Primary Mic Control + Barge-in */}
+        <div className="flex items-center gap-3">
+          {micMode === "ptt" ? (
+            <button
+              onMouseDown={() => {
+                if (aiStatus === "speaking") handleBargeIn();
+                recorder.startRecording();
+              }}
+              onMouseUp={async () => {
+                const res = await recorder.stopRecording();
+                if (res) sendCandidateTurn({ audio: res });
+              }}
+              onMouseLeave={async () => {
+                if (recorder.isRecording) {
+                  const res = await recorder.stopRecording();
+                  if (res) sendCandidateTurn({ audio: res });
+                }
+              }}
+              disabled={aiStatus === "transcribing" || aiStatus === "thinking"}
+              className={`px-5 py-2.5 rounded-full font-semibold text-sm flex items-center gap-2 transition shadow-lg ${
+                recorder.isRecording
+                  ? "bg-rose-600 text-white ring-4 ring-rose-500/30 scale-[1.02]"
+                  : "bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40"
+              }`}
+            >
+              {recorder.isRecording ? (
+                <>
+                  <Mic className="w-4 h-4 animate-pulse" />
+                  正在录音... 松开发送 (Level {recorder.micLevel}%)
+                </>
+              ) : (
+                <>
+                  <Mic className="w-4 h-4" />
+                  按住发言 / Alt+Space
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              onClick={async () => {
+                if (recorder.isRecording) {
+                  const res = await recorder.stopRecording();
+                  if (res) sendCandidateTurn({ audio: res });
+                } else {
+                  if (aiStatus === "speaking") handleBargeIn();
+                  recorder.startRecording();
+                }
+              }}
+              disabled={aiStatus === "transcribing" || aiStatus === "thinking"}
+              className={`px-5 py-2.5 rounded-full font-semibold text-sm flex items-center gap-2 transition shadow-lg ${
+                recorder.isRecording
+                  ? "bg-rose-600 text-white ring-4 ring-rose-500/30"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40"
+              }`}
+            >
+              {recorder.isRecording ? (
+                <>
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  聆听中（停顿自动发送 · {recorder.micLevel}%）
+                </>
+              ) : (
+                <>
+                  <Mic className="w-4 h-4" />
+                  {isZh ? "点击开始中文回答" : "点击开始英文回答"}
+                </>
+              )}
+            </button>
+          )}
+
+          {(aiStatus === "speaking" || aiStatus === "thinking") && (
+            <button
+              onClick={handleBargeIn}
+              className="px-3 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm text-rose-300 flex items-center gap-1.5 transition"
+              title="立即打断面试官语音"
+            >
+              <VolumeX className="w-3.5 h-3.5" />
+              打断
+            </button>
+          )}
+
+          {recorder.micError && (
+            <span className="text-sm text-rose-400 flex items-center gap-1 max-w-[200px] truncate">
+              <MicOff className="w-3.5 h-3.5 shrink-0" />
+              {recorder.micError}
+            </span>
+          )}
+        </div>
+
+        {/* Right: Fallback English Text Input */}
+        <form
+          onSubmit={handleTextSend}
+          className="hidden md:flex items-center gap-1.5 w-72 shrink-0"
+        >
+          <input
+            type="text"
+            value={textInput}
+            onChange={(e) => setTextInput(e.target.value)}
+            placeholder={
+              isZh ? "文字输入兜底（中文）..." : "Text fallback (English)..."
+            }
+            disabled={aiStatus === "transcribing" || aiStatus === "thinking"}
+            className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          />
+          <button
+            type="submit"
+            disabled={!textInput.trim() || aiStatus === "transcribing" || aiStatus === "thinking"}
+            className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-indigo-400 border border-slate-700"
+            title="发送英文文本"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+        </form>
+      </footer>
+
+      {/* Evaluating Modal */}
+      {isFinishing && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center space-y-4 shadow-2xl">
+            <Loader2 className="w-10 h-10 text-indigo-400 animate-spin mx-auto" />
+            <h3 className="text-lg font-bold text-white">
+              正在生成 Karat 评级与英文复盘报告
+            </h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {evalMessage}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

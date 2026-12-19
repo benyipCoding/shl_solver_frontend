@@ -2,6 +2,7 @@ import {
   BrainCircuit,
   ChartNoAxesCombined,
   FileSpreadsheet,
+  Headphones,
   HeartPulse,
   Swords,
 } from "lucide-react";
@@ -75,5 +76,19 @@ export const HOME_MODULES = [
       "每一场战斗，都值得更好的复盘。接入 FF Logs，洞察输出、技能与团队表现。",
     short: "复盘战斗表现，找到提升空间",
     tags: ["FF Logs", "战斗复盘"],
+  },
+  {
+    id: "karat",
+    number: "06",
+    name: "Karat 模拟面试",
+    english: "TECHNICAL SCREENING",
+    category: "智能辅助",
+    href: "/karat",
+    icon: Headphones,
+    color: "#6ee7b7",
+    description:
+      "还原真实全英文 Karat 技术面。实时英文语音问答、递进式在线编码与官方四档评级复盘。",
+    short: "全英文语音技术面与英语复盘",
+    tags: ["全英文口语", "递进编程", "Karat评级"],
   },
 ] as const;

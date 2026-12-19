@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import styles from "./atelier.module.css";
 
-export type AtelierModuleId = "market" | "shl" | "excel" | "doctor" | "ff14";
+export type AtelierModuleId = "market" | "shl" | "excel" | "doctor" | "ff14" | "karat";
 
 interface Candle {
   open: number;
@@ -614,6 +614,58 @@ function Ff14Sandbox({ onInteract }: { onInteract: () => void }) {
   );
 }
 
+function KaratSandbox({ onInteract }: { onInteract: () => void }) {
+  const [step, setStep] = useState<"discussion" | "coding" | "report">("discussion");
+  return (
+    <div className={styles.sandboxInner}>
+      <div className={styles.sandboxStatusBar}>
+        <div className={styles.sandboxTicker}>
+          <span className={styles.monoBadge}>KARAT STUDIO</span>
+          <span className={styles.monoMuted}>60:00 全英文技术面</span>
+        </div>
+        <span className={styles.monoBadge}>Invite to Next Round</span>
+      </div>
+      <div className="flex gap-2 my-3">
+        {(["discussion", "coding", "report"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => {
+              setStep(tab);
+              onInteract();
+            }}
+            className="px-2.5 py-1 rounded text-xs font-medium border border-current/20"
+            style={{ opacity: step === tab ? 1 : 0.55 }}
+          >
+            {tab === "discussion"
+              ? "1. 英文问答"
+              : tab === "coding"
+                ? "2. 递进编码"
+                : "3. 评级复盘"}
+          </button>
+        ))}
+      </div>
+      <div className="text-xs leading-relaxed opacity-85 space-y-1.5">
+        {step === "discussion" && (
+          <p>
+            IE (EN): &quot;If an employee badge is revoked, how would you invalidate Redis permission caches immediately?&quot;
+          </p>
+        )}
+        {step === "coding" && (
+          <p>
+            Part 1 → Part 2 → Part 3 progressive specs unlocked sequentially with live Python/JS/TS execution &amp; Big-O probe.
+          </p>
+        )}
+        {step === "report" && (
+          <p>
+            输出 Karat 四档评级、隐藏测试用例得分、地道工程英语升级建议及 Redo 进步对比。
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AtelierSandbox({
   moduleId,
   onInteract,
@@ -625,5 +677,6 @@ export default function AtelierSandbox({
   if (moduleId === "shl") return <ShlSandbox onInteract={onInteract} />;
   if (moduleId === "excel") return <ExcelSandbox onInteract={onInteract} />;
   if (moduleId === "doctor") return <DoctorSandbox onInteract={onInteract} />;
+  if (moduleId === "karat") return <KaratSandbox onInteract={onInteract} />;
   return <Ff14Sandbox onInteract={onInteract} />;
 }

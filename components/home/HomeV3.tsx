@@ -26,6 +26,7 @@ const MINERAL_ACCENTS: Record<AtelierModuleId, string> = {
   excel: "#15803d",
   doctor: "#1d4ed8",
   ff14: "#b45309",
+  karat: "#047857",
 };
 
 const INTENT_KEYWORDS: Record<AtelierModuleId, string[]> = {
@@ -92,6 +93,18 @@ const INTENT_KEYWORDS: Record<AtelierModuleId, string[]> = {
     "游戏",
     "职业",
   ],
+  karat: [
+    "karat",
+    "面试",
+    "口语",
+    "英文",
+    "模拟",
+    "编码",
+    "算法",
+    "前端",
+    "后端",
+    "interview",
+  ],
 };
 
 const QUICK_INTENTS: { label: string; moduleId: AtelierModuleId }[] = [
@@ -100,6 +113,7 @@ const QUICK_INTENTS: { label: string; moduleId: AtelierModuleId }[] = [
   { label: "对话整理 Excel 表", moduleId: "excel" },
   { label: "读懂体检化验单", moduleId: "doctor" },
   { label: "分析 FF14 战斗日志", moduleId: "ff14" },
+  { label: "模拟全英文 Karat 技术面", moduleId: "karat" },
 ];
 
 const CATEGORIES = ["全部工具", "数据分析", "智能辅助", "游戏娱乐"] as const;
@@ -120,7 +134,10 @@ const SCENARIOS = [
     title: "复杂题型与测评冲刺",
     description:
       "面对高密度图形规律、数字推理或逻辑矩阵，把直觉拆解为可验证的推理步骤，快速建立稳定手感。",
-    links: [{ label: "SHL 逻辑解题", href: "/shl_solver" }],
+    links: [
+      { label: "SHL 逻辑解题", href: "/shl_solver" },
+      { label: "Karat 模拟面试", href: "/karat" },
+    ],
   },
   {
     code: "SCENARIO 03 · 生活与热爱",

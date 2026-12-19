@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   Swords,
   CircleDollarSign,
+  Headphones,
   Plus,
 } from "lucide-react";
 import UserHeaderActions from "@/components/common/UserHeaderActions";
@@ -222,6 +223,32 @@ export default function Home() {
 
                 <div className="mt-auto pt-4 flex items-center text-sm font-semibold text-cyan-600 dark:text-cyan-400 group-hover:text-cyan-700 dark:group-hover:text-cyan-300 transition-colors">
                   <span>立即使用</span>
+                  <ArrowRight className="h-4 w-4 ml-2 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
+
+              {/* Card 6: Karat 模拟面试 */}
+              <Link
+                href="/karat"
+                className="group relative bg-white dark:bg-slate-900 p-8 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col"
+              >
+                <div className="absolute -right-4 -top-4 opacity-[0.03] group-hover:opacity-[0.08] dark:opacity-[0.05] dark:group-hover:opacity-[0.1] transition-opacity duration-500 rotate-12">
+                  <Headphones className="w-48 h-48 text-emerald-600 dark:text-emerald-400" />
+                </div>
+
+                <div className="w-14 h-14 bg-emerald-50 dark:bg-emerald-900/40 rounded-xl flex items-center justify-center mb-6 group-hover:bg-emerald-600 dark:group-hover:bg-emerald-600 group-hover:scale-110 transition-all duration-300 shadow-sm">
+                  <Headphones className="h-7 w-7 text-emerald-600 dark:text-emerald-400 group-hover:text-white transition-colors" />
+                </div>
+
+                <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100 mb-3 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                  Karat 模拟面试
+                </h3>
+                <p className="text-gray-600 dark:text-gray-400 leading-relaxed mb-6 font-medium grow">
+                  高拟真全英文 Karat 技术面试沙盘。实时英文语音问答、3 阶段递进编码、隐藏用例校验与英语表达升级复盘。
+                </p>
+
+                <div className="mt-auto pt-4 flex items-center text-sm font-semibold text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors">
+                  <span>进入考场</span>
                   <ArrowRight className="h-4 w-4 ml-2 group-hover:translate-x-1 transition-transform" />
                 </div>
               </Link>
