@@ -86,6 +86,35 @@ function monacoLanguage(lang: string): string {
   return "plaintext";
 }
 
+function MicVolumeBars({ level }: { level: number }) {
+  // 5-bar real-time audio equalizer that lights up intuitively with voice loudness
+  const weights = [0.55, 0.85, 1.0, 0.85, 0.55];
+  const thresholds = [6, 16, 28, 45, 62];
+  return (
+    <span
+      className="inline-flex items-end gap-[3px] h-4 px-1"
+      title="麦克风实时音量"
+      aria-label="麦克风实时音量"
+    >
+      {weights.map((w, idx) => {
+        const active = level >= thresholds[idx];
+        const heightPct = active
+          ? Math.max(30, Math.min(100, Math.round(level * w * 1.35)))
+          : 22;
+        return (
+          <span
+            key={idx}
+            className={`w-[3px] rounded-full transition-all duration-75 ${
+              active ? "bg-white" : "bg-white/35"
+            }`}
+            style={{ height: `${heightPct}%` }}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
 export default function KaratStudioWorkspace({ initialSession }: Props) {
   const router = useRouter();
   const { customFetch } = useFetch();
@@ -110,9 +139,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     "idle" | "transcribing" | "thinking" | "speaking"
   >("idle");
   const [streamingAiText, setStreamingAiText] = useState<string>("");
-  const [micMode, setMicMode] = useState<"ptt" | "vad">(
-    initialSession.phase === "DISCUSSION" ? "vad" : "ptt"
-  );
+  const [micMode, setMicMode] = useState<"ptt" | "vad">("vad");
   const [textInput, setTextInput] = useState<string>("");
   const [showSubtitlesInPractice, setShowSubtitlesInPractice] = useState(true);
   const [activeGlossaryTerm, setActiveGlossaryTerm] = useState<string | null>(null);
@@ -222,7 +249,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
         // Auto-switch to newly unlocked coding part and pre-populate starter code if empty
         if (upd.unlocked_part > prevUnlocked && upd.unlocked_part >= 1) {
           setActivePartTab(upd.unlocked_part);
-          setMicMode("ptt"); // Switch to Push-to-Talk during coding to avoid keyboard noise
+          lastCandidateSpeechAtRef.current = Date.now();
           const newPart = upd.unlocked_parts.find(
             (p) => p.part_number === upd.unlocked_part
           );
@@ -376,6 +403,9 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     onAutoStop: (res) => {
       sendCandidateTurn({ audio: res });
     },
+    onNoSpeech: () => {
+      toast("未检测到清晰人声，请靠近麦克风重试", { icon: "🎙️" });
+    },
   });
 
   // Start session & trigger AI welcome once when entering a fresh session
@@ -472,31 +502,55 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     return () => clearTimeout(timer);
   }, [activePartTab, currentCode, customFetch, elapsedSec, language, session.session_uid, session.unlocked_part]);
 
-  // Keyboard shortcut Alt+Space for Push-to-Talk
+  const handleBargeIn = useCallback(() => {
+    if (abortRef.current) abortRef.current.abort();
+    stopAll();
+    setAiStatus("idle");
+    setStreamingAiText("");
+  }, [stopAll]);
+
+  // Conflict-free keyboard shortcut Alt+M (M for Mic) for both VAD toggle & PTT hold
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.code === "Space" && !e.repeat && micMode === "ptt") {
+    const onKeyDown = async (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyM" && !e.repeat) {
         e.preventDefault();
-        if (!recorder.isRecording && aiStatus === "idle") {
-          stopAll();
-          recorder.startRecording();
+        e.stopPropagation();
+        if (aiStatus === "transcribing" || aiStatus === "thinking") return;
+        if (micMode === "ptt") {
+          if (!recorder.isRecording) {
+            if (aiStatus === "speaking") handleBargeIn();
+            recorder.startRecording();
+          }
+        } else {
+          // VAD mode: press Alt+M to start speaking or immediately finish & send
+          if (recorder.isRecording) {
+            const result = await recorder.stopRecording();
+            if (result) sendCandidateTurn({ audio: result });
+          } else {
+            if (aiStatus === "speaking") handleBargeIn();
+            recorder.startRecording();
+          }
         }
       }
     };
     const onKeyUp = async (e: KeyboardEvent) => {
-      if (e.code === "Space" && micMode === "ptt" && recorder.isRecording) {
+      if (
+        micMode === "ptt" &&
+        recorder.isRecording &&
+        (e.code === "KeyM" || e.key === "Alt")
+      ) {
         e.preventDefault();
         const result = await recorder.stopRecording();
         if (result) sendCandidateTurn({ audio: result });
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
     };
-  }, [aiStatus, micMode, recorder, sendCandidateTurn, stopAll]);
+  }, [aiStatus, handleBargeIn, micMode, recorder, sendCandidateTurn]);
 
   const handleLanguageChange = (newLang: KaratLanguage) => {
     setLanguage(newLang);
@@ -522,6 +576,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   };
 
   const handleRunCode = async () => {
+    lastCandidateSpeechAtRef.current = Date.now();
     setIsRunningCode(true);
     setConsoleTab("output");
     try {
@@ -553,6 +608,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   };
 
   const handleSubmitVisibleTests = async () => {
+    lastCandidateSpeechAtRef.current = Date.now();
     setIsSubmittingTests(true);
     setConsoleTab("tests");
     try {
@@ -595,11 +651,12 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     }
   };
 
-  const handleBargeIn = () => {
-    if (abortRef.current) abortRef.current.abort();
-    stopAll();
-    setAiStatus("idle");
-    setStreamingAiText("");
+  const handleManualSkipStage = () => {
+    const ok = window.confirm(
+      "正常考试流程由 AI 面试官自动把控推进（聊完思路直接在右侧写代码、跑通 Run Sample Tests 后答完复杂度即自动解锁下一题）。\n\n确定要手动跳过当前环节吗？"
+    );
+    if (!ok) return;
+    sendProactiveEvent("ADVANCE_PHASE");
   };
 
   const handleFinishAndEvaluate = async () => {
@@ -808,12 +865,12 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           </button>
 
           <button
-            onClick={() => sendProactiveEvent("ADVANCE_PHASE")}
+            onClick={handleManualSkipStage}
             disabled={aiStatus !== "idle" || session.phase === "WRAP_UP"}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sm text-slate-200 border border-slate-700 transition"
-            title="主动推进到下一问答或解锁下一编程子问"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 disabled:opacity-40 text-sm text-slate-300 border border-slate-700 transition"
+            title="正常流程由 AI 面试官自动推进；仅在你想主动跳过当前问答或当前编程题时点击"
           >
-            Next Stage
+            跳过本环节
           </button>
 
           <button
@@ -895,10 +952,19 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                       ? "答题技巧：先直奔核心结论，再解释具体落地方案，最后补充边界异常或性能权衡。"
                       : "Tip: Structure your spoken answer clearly — state the core issue first, explain your concrete fix, and mention trade-offs."}
                   </p>
+                  <div className="pt-2 border-t border-indigo-500/20 text-sm text-emerald-300/90">
+                    节奏说明：全程由 AI 面试官自动把控切题——直接开口回答即可，无需手动点击跳过按钮。
+                  </div>
                 </div>
               </div>
             ) : activePartObj ? (
               <div className="space-y-4">
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-3.5 py-2.5 text-sm text-emerald-200 leading-relaxed">
+                  <span className="font-semibold text-emerald-300">本关流程：</span>
+                  ① 先口述解题思路 ➔ ② 面试官确认放行后直接在右侧写代码 ➔ ③ 写完点右上角{" "}
+                  <span className="font-semibold text-white">Run Sample Tests</span>{" "}
+                  自动验收并解锁下一问
+                </div>
                 <h2 className="text-lg font-bold text-white tracking-tight">
                   {activePartObj.title}
                 </h2>
@@ -1088,11 +1154,15 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             {session.unlocked_part < 1 && (
               <div className="absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-[1px] flex flex-col items-center justify-center text-center p-6">
                 <Lock className="w-8 h-8 text-indigo-400 mb-3" />
-                <p className="text-sm font-semibold text-white">
-                  Coding Editor Unlocks After Technical Discussion
+                <p className="text-base font-semibold text-white">
+                  {isZh
+                    ? "代码编辑器将在技术问答结束后自动解锁"
+                    : "Coding Editor Unlocks Automatically After Technical Discussion"}
                 </p>
-                <p className="text-sm text-slate-400 mt-1 max-w-md">
-                  Answer the English discussion questions first. Once finished (or click &quot;Next Stage&quot;), Part 1 unlocks here automatically.
+                <p className="text-sm text-slate-400 mt-1.5 max-w-md leading-relaxed">
+                  {isZh
+                    ? "请先跟随 AI 面试官完成口语技术问答，问答结束后面试官会自动为你解锁 Part 1 题干与编辑器（如需提前跳过也可点右上角「跳过本环节」）。"
+                    : "Complete the spoken technical discussion with your Karat IE first—Part 1 and this editor will unlock automatically as soon as discussion finishes."}
                 </p>
               </div>
             )}
@@ -1244,9 +1314,20 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
       {/* Bottom Voice Control Dock */}
       <footer className="min-h-[72px] py-2 shrink-0 border-t border-slate-800 bg-slate-900 px-4 flex flex-wrap items-center justify-between gap-4">
-        {/* Mic Mode Switch */}
+        {/* Mic Mode Switch (VAD default first) */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700 text-sm">
+            <button
+              onClick={() => setMicMode("vad")}
+              className={`px-2.5 py-1 rounded-md transition ${
+                micMode === "vad"
+                  ? "bg-emerald-600 text-white font-medium"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+              title="默认推荐：点击或按 Alt+M 开口，停顿 1.8 秒自动发送"
+            >
+              自动静音停 VAD
+            </button>
             <button
               onClick={() => setMicMode("ptt")}
               className={`px-2.5 py-1 rounded-md transition ${
@@ -1254,20 +1335,9 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                   ? "bg-indigo-600 text-white font-medium"
                   : "text-slate-400 hover:text-slate-200"
               }`}
-              title="按住说话（编码时防键盘杂音）"
+              title="按住按钮或按住 Alt+M 说话，松开即发送"
             >
               按住发言 PTT
-            </button>
-            <button
-              onClick={() => setMicMode("vad")}
-              className={`px-2.5 py-1 rounded-md transition ${
-                micMode === "vad"
-                  ? "bg-indigo-600 text-white font-medium"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-              title="点击开口，停顿 1.8 秒自动发送"
-            >
-              自动静音停 VAD
             </button>
           </div>
         </div>
@@ -1276,22 +1346,23 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
         <div className="flex items-center gap-3">
           {micMode === "ptt" ? (
             <button
-              onMouseDown={() => {
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
                 if (aiStatus === "speaking") handleBargeIn();
                 recorder.startRecording();
               }}
-              onMouseUp={async () => {
+              onPointerUp={async () => {
                 const res = await recorder.stopRecording();
                 if (res) sendCandidateTurn({ audio: res });
               }}
-              onMouseLeave={async () => {
+              onPointerCancel={async () => {
                 if (recorder.isRecording) {
                   const res = await recorder.stopRecording();
                   if (res) sendCandidateTurn({ audio: res });
                 }
               }}
               disabled={aiStatus === "transcribing" || aiStatus === "thinking"}
-              className={`px-5 py-2.5 rounded-full font-semibold text-sm flex items-center gap-2 transition shadow-lg ${
+              className={`px-5 py-2.5 rounded-full font-semibold text-sm flex items-center gap-2.5 transition shadow-lg ${
                 recorder.isRecording
                   ? "bg-rose-600 text-white ring-4 ring-rose-500/30 scale-[1.02]"
                   : "bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40"
@@ -1300,12 +1371,13 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               {recorder.isRecording ? (
                 <>
                   <Mic className="w-4 h-4 animate-pulse" />
-                  正在录音... 松开发送 (Level {recorder.micLevel}%)
+                  <span>正在录音 · 松开发送</span>
+                  <MicVolumeBars level={recorder.micLevel} />
                 </>
               ) : (
                 <>
                   <Mic className="w-4 h-4" />
-                  按住发言 / Alt+Space
+                  <span>按住发言 / Alt+M</span>
                 </>
               )}
             </button>
@@ -1321,7 +1393,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 }
               }}
               disabled={aiStatus === "transcribing" || aiStatus === "thinking"}
-              className={`px-5 py-2.5 rounded-full font-semibold text-sm flex items-center gap-2 transition shadow-lg ${
+              className={`px-5 py-2.5 rounded-full font-semibold text-sm flex items-center gap-2.5 transition shadow-lg ${
                 recorder.isRecording
                   ? "bg-rose-600 text-white ring-4 ring-rose-500/30"
                   : "bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40"
@@ -1330,12 +1402,17 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               {recorder.isRecording ? (
                 <>
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  聆听中（停顿自动发送 · {recorder.micLevel}%）
+                  <span>聆听中（停顿自动发送）</span>
+                  <MicVolumeBars level={recorder.micLevel} />
                 </>
               ) : (
                 <>
                   <Mic className="w-4 h-4" />
-                  {isZh ? "点击开始中文回答" : "点击开始英文回答"}
+                  <span>
+                    {isZh
+                      ? "点击开始中文回答 / Alt+M"
+                      : "点击开始英文回答 / Alt+M"}
+                  </span>
                 </>
               )}
             </button>

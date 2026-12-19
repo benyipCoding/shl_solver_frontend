@@ -1,0 +1,259 @@
+import { PaginationMeta } from "@/interfaces/cms";
+
+export interface KaratFunnelStep {
+  key: string;
+  label: string;
+  count: number;
+  rate: number;
+}
+
+export interface KaratDomainStat {
+  domain: string;
+  sessions: number;
+  completed: number;
+  completion_rate: number;
+  avg_score: number | null;
+  avg_hints: number;
+}
+
+export interface KaratBreakdownBucket {
+  key: string;
+  label: string;
+  count: number;
+  percentage: number;
+}
+
+export interface KaratDailyPoint {
+  date: string;
+  started: number;
+  completed: number;
+  avg_score: number | null;
+}
+
+export interface KaratTopLearnerItem {
+  user_id: number;
+  username: string;
+  email: string;
+  total_sessions: number;
+  completed_sessions: number;
+  best_score: number | null;
+  latest_score: number | null;
+  score_lift: number | null;
+  zh_sessions: number;
+  en_sessions: number;
+  debrief_questions: number;
+  last_active_at: string | null;
+}
+
+export interface KaratRecentCoachQuestionItem {
+  session_uid: string;
+  username: string;
+  domain: string;
+  question_title: string;
+  question: string;
+  created_at: string | null;
+}
+
+export interface KaratAdminOverview {
+  days: number | null;
+  total_sessions: number;
+  unique_users: number;
+  completed_sessions: number;
+  active_sessions: number;
+  abandoned_sessions: number;
+  stalled_sessions: number;
+  completion_rate: number;
+  avg_score: number | null;
+  pass_rate: number;
+  redo_sessions: number;
+  redo_rate: number;
+  redo_avg_delta: number | null;
+  avg_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  debrief_adopted_sessions: number;
+  debrief_adoption_rate: number;
+  debrief_chat_messages_total: number;
+  total_tokens: number;
+  avg_tokens_per_session: number;
+  failed_eval_tasks: number;
+  failed_gen_tasks: number;
+  high_hint_sessions: number;
+  high_latency_sessions: number;
+  zero_code_run_coding_sessions: number;
+  funnel: KaratFunnelStep[];
+  dimension_averages: Record<string, number>;
+  domain_stats: KaratDomainStat[];
+  recommendation_breakdown: KaratBreakdownBucket[];
+  interview_language_breakdown: KaratBreakdownBucket[];
+  mode_breakdown: KaratBreakdownBucket[];
+  programming_language_breakdown: KaratBreakdownBucket[];
+  daily_trend: KaratDailyPoint[];
+  top_learners: KaratTopLearnerItem[];
+  recent_coach_questions: KaratRecentCoachQuestionItem[];
+}
+
+export interface KaratAdminSessionItem {
+  session_uid: string;
+  user_id: number;
+  username: string;
+  email: string;
+  question_set_id: number;
+  question_title: string;
+  domain: string;
+  level: string;
+  template_type: string;
+  interview_language: string;
+  mode: string;
+  language: string;
+  phase: string;
+  unlocked_part: number;
+  hint_count: number;
+  total_tokens: number;
+  turn_count: number;
+  code_run_count: number;
+  avg_latency_ms: number | null;
+  max_latency_ms: number | null;
+  duration_used_seconds: number;
+  karat_recommendation: string | null;
+  overall_score: number | null;
+  debrief_question_count: number;
+  is_redo: boolean;
+  parent_session_uid: string | null;
+  eval_task_status: string | null;
+  eval_task_error: string | null;
+  is_stalled: boolean;
+  friction_flags: string[];
+  interviewer_model_key: string;
+  evaluator_model_key: string;
+  created_at: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+}
+
+export interface KaratAdminSessionListResponse {
+  items: KaratAdminSessionItem[];
+  pagination: PaginationMeta;
+}
+
+export interface KaratAdminTranscriptTurn {
+  seq: number;
+  role: string;
+  phase: string;
+  text: string;
+  hint_level: number;
+  elapsed_seconds: number;
+  latency_ms: number;
+  token_count: number;
+  ctrl_action: string | null;
+  created_at: string | null;
+}
+
+export interface KaratAdminCodeSnapshot {
+  id: number;
+  part_number: number;
+  language: string;
+  trigger_type: string;
+  code: string;
+  stdout: string;
+  stderr: string;
+  passed_tests: number;
+  total_tests: number;
+  runtime_ms: number;
+  elapsed_seconds: number;
+  created_at: string | null;
+}
+
+export interface KaratAdminSessionDetail {
+  session: KaratAdminSessionItem;
+  accent: string;
+  speech_rate: string;
+  duration_seconds: number;
+  latest_code_by_part: Record<string, string>;
+  evaluation: {
+    karat_recommendation: string;
+    overall_score: number;
+    dimension_scores: Record<string, number>;
+    executive_summary: string;
+    part_breakdown: Array<{
+      part_number: number;
+      title: string;
+      status: string;
+      visible_passed: number;
+      visible_total: number;
+      hidden_passed: number;
+      hidden_total: number;
+      feedback?: string;
+      candidate_code?: string;
+      reference_solution?: string;
+    }>;
+    hidden_test_summary: Record<string, unknown>;
+    english_diagnostics: {
+      fluency_summary?: string;
+      vocabulary_feedback?: string;
+      speaking_upgrades?: Array<{
+        original_quote: string;
+        improved_expression: string;
+        reason: string;
+      }>;
+      reading_misses?: Array<{
+        part_number: number;
+        missed_constraint: string;
+        impact: string;
+      }>;
+    };
+    debrief: {
+      pacing_diagnosis?: string;
+      discussion_reviews?: Array<{
+        question_id: string;
+        topic: string;
+        verdict: string;
+        candidate_answer_summary?: string;
+        covered_points?: string[];
+        missed_points?: string[];
+      }>;
+      next_attempt_plan?: Array<{
+        priority: string;
+        category: string;
+        title: string;
+        action: string;
+        karat_rule?: string;
+      }>;
+    };
+    debrief_chat: Array<{
+      role: "user" | "assistant";
+      content: string;
+      created_at?: string;
+    }>;
+    evaluator_model: string;
+    created_at?: string | null;
+  } | null;
+  parent_comparison: {
+    parent_session_uid: string;
+    parent_recommendation: string;
+    parent_overall_score: number;
+    score_delta: number;
+  } | null;
+  transcript: KaratAdminTranscriptTurn[];
+  code_snapshots: KaratAdminCodeSnapshot[];
+}
+
+export interface KaratAdminQuestionSetItem {
+  id: number;
+  slug: string;
+  title: string;
+  title_zh: string;
+  domain: string;
+  level: string;
+  template_type: string;
+  is_seeded: boolean;
+  verification_status: string;
+  supported_languages: string[];
+  creator_username: string | null;
+  sessions_count: number;
+  completed_count: number;
+  completion_rate: number;
+  avg_score: number | null;
+  avg_hints: number | null;
+  avg_unlocked_part: number | null;
+  created_at: string | null;
+}

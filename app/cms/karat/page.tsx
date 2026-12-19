@@ -1,0 +1,1310 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
+import {
+  Activity,
+  AlertTriangle,
+  Award,
+  BookOpen,
+  Bot,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Filter,
+  Gauge,
+  Headphones,
+  LoaderCircle,
+  MessageSquareText,
+  RefreshCw,
+  Search,
+  Sparkles,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+
+import { useFetch } from "@/context/FetchContext";
+import PageHeading from "@/components/cms/PageHeading";
+import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
+import { formatDateTime, formatNumber } from "@/components/cms/format";
+import {
+  KaratAdminOverview,
+  KaratAdminQuestionSetItem,
+  KaratAdminSessionDetail,
+  KaratAdminSessionItem,
+  KaratAdminSessionListResponse,
+} from "@/interfaces/karatAdmin";
+
+const DOMAIN_LABELS: Record<string, string> = {
+  backend: "后端工程",
+  frontend: "前端工程",
+  data: "数据分析 / SQL",
+  devops: "DevOps / SRE",
+  qa: "测试开发 / QA",
+  ml_ai: "AI / 算法工程",
+};
+
+const DIM_LABELS: Record<string, string> = {
+  problem_solving: "需求拆解 & 方案设计",
+  working_code: "可运行代码 & 隐藏用例",
+  complexity_analysis: "复杂度分析 & 权衡",
+  autonomy_pacing: "独立解题 & 节奏掌控",
+  english_communication: "口语表达 & 长题干审题",
+};
+
+function tierBadgeClass(rec?: string | null): string {
+  switch (rec) {
+    case "Fast Track":
+      return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
+    case "Invite to Next Round":
+      return "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30";
+    case "Requires Further Review":
+      return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
+    case "Do Not Pursue":
+      return "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30";
+    default:
+      return "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700";
+  }
+}
+
+function fmtDurationMin(sec: number): string {
+  if (!sec) return "—";
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}m${s}s`;
+}
+
+export default function KaratAdminCmsPage() {
+  const { customFetch } = useFetch();
+
+  const [mainTab, setMainTab] = useState<"overview" | "sessions" | "bank">(
+    "overview"
+  );
+  const [days, setDays] = useState<number | "all">(30);
+
+  // Overview state
+  const [overview, setOverview] = useState<KaratAdminOverview | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+
+  // Sessions state
+  const [sessionsData, setSessionsData] =
+    useState<KaratAdminSessionListResponse | null>(null);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [page, setPage] = useState(1);
+  const [keyword, setKeyword] = useState("");
+  const [domainFilter, setDomainFilter] = useState("");
+  const [langFilter, setLangFilter] = useState("");
+  const [phaseFilter, setPhaseFilter] = useState("");
+  const [recFilter, setRecFilter] = useState("");
+  const [anomalyOnly, setAnomalyOnly] = useState(false);
+
+  // Question bank state
+  const [questionSets, setQuestionSets] = useState<KaratAdminQuestionSetItem[]>(
+    []
+  );
+  const [loadingBank, setLoadingBank] = useState(false);
+  const [updatingQsetId, setUpdatingQsetId] = useState<number | null>(null);
+
+  // Inspector drawer state
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerDetail, setDrawerDetail] =
+    useState<KaratAdminSessionDetail | null>(null);
+  const [drawerError, setDrawerError] = useState<string | null>(null);
+
+  const loadOverview = useCallback(async () => {
+    setLoadingOverview(true);
+    try {
+      const qs = days === "all" ? "" : `?days=${days}`;
+      const res = await customFetch(`/api/admin/karat/overview${qs}`, {}, true);
+      const payload = await res.json();
+      if (!res.ok || (payload?.code && payload.code !== 200)) {
+        toast.error(payload?.message || payload?.error || "加载概览失败");
+        return;
+      }
+      setOverview(payload.data ?? payload);
+    } catch {
+      toast.error("加载 Karat 运营概览失败");
+    } finally {
+      setLoadingOverview(false);
+    }
+  }, [customFetch, days]);
+
+  const loadSessions = useCallback(async () => {
+    setLoadingSessions(true);
+    try {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("page_size", "20");
+      if (days !== "all") params.set("days", String(days));
+      if (keyword.trim()) params.set("keyword", keyword.trim());
+      if (domainFilter) params.set("domain", domainFilter);
+      if (langFilter) params.set("interview_language", langFilter);
+      if (phaseFilter) params.set("phase", phaseFilter);
+      if (recFilter) params.set("recommendation", recFilter);
+      if (anomalyOnly) params.set("anomaly_only", "true");
+
+      const res = await customFetch(
+        `/api/admin/karat/sessions?${params.toString()}`,
+        {},
+        true
+      );
+      const payload = await res.json();
+      if (!res.ok || (payload?.code && payload.code !== 200)) {
+        toast.error(payload?.message || payload?.error || "加载场次列表失败");
+        return;
+      }
+      setSessionsData(payload.data ?? payload);
+    } catch {
+      toast.error("加载 Karat 场次列表失败");
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [
+    anomalyOnly,
+    customFetch,
+    days,
+    domainFilter,
+    keyword,
+    langFilter,
+    page,
+    phaseFilter,
+    recFilter,
+  ]);
+
+  const loadQuestionBank = useCallback(async () => {
+    setLoadingBank(true);
+    try {
+      const res = await customFetch("/api/admin/karat/question-sets", {}, true);
+      const payload = await res.json();
+      if (!res.ok || (payload?.code && payload.code !== 200)) {
+        toast.error(payload?.message || payload?.error || "加载题库指标失败");
+        return;
+      }
+      setQuestionSets(Array.isArray(payload.data) ? payload.data : []);
+    } catch {
+      toast.error("加载题库指标失败");
+    } finally {
+      setLoadingBank(false);
+    }
+  }, [customFetch]);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    if (mainTab === "sessions") {
+      void loadSessions();
+    } else if (mainTab === "bank") {
+      void loadQuestionBank();
+    }
+  }, [loadQuestionBank, loadSessions, mainTab]);
+
+  const openSessionInspector = useCallback(
+    async (sessionUid: string) => {
+      setDrawerOpen(true);
+      setDrawerLoading(true);
+      setDrawerDetail(null);
+      setDrawerError(null);
+      try {
+        const res = await customFetch(
+          `/api/admin/karat/sessions/${encodeURIComponent(sessionUid)}`,
+          {},
+          true
+        );
+        const payload = await res.json();
+        if (!res.ok || (payload?.code && payload.code !== 200)) {
+          setDrawerError(
+            payload?.message || payload?.error || "无法加载场次回放详情"
+          );
+          return;
+        }
+        setDrawerDetail(payload.data ?? payload);
+      } catch {
+        setDrawerError("拉取场次详情异常");
+      } finally {
+        setDrawerLoading(false);
+      }
+    },
+    [customFetch]
+  );
+
+  const jumpToFilteredSessions = (opts: {
+    anomaly?: boolean;
+    phase?: string;
+    domain?: string;
+  }) => {
+    setPage(1);
+    setAnomalyOnly(Boolean(opts.anomaly));
+    setPhaseFilter(opts.phase || "");
+    setDomainFilter(opts.domain || "");
+    setMainTab("sessions");
+  };
+
+  const handleToggleQuestionSet = async (q: KaratAdminQuestionSetItem) => {
+    const nextStatus =
+      q.verification_status === "verified" ? "disabled" : "verified";
+    setUpdatingQsetId(q.id);
+    try {
+      const res = await customFetch(
+        `/api/admin/karat/question-sets/${q.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ verification_status: nextStatus }),
+        },
+        true
+      );
+      const payload = await res.json();
+      if (!res.ok || (payload?.code && payload.code !== 200)) {
+        toast.error(payload?.message || payload?.error || "更新状态失败");
+        return;
+      }
+      toast.success(
+        nextStatus === "disabled" ? "已禁用该题组" : "已重新启用该题组"
+      );
+      await loadQuestionBank();
+    } catch {
+      toast.error("更新题组状态异常");
+    } finally {
+      setUpdatingQsetId(null);
+    }
+  };
+
+  const maxDailyCount = useMemo(() => {
+    if (!overview?.daily_trend?.length) return 1;
+    return Math.max(1, ...overview.daily_trend.map((d) => d.started));
+  }, [overview]);
+
+  const handleRefreshAll = () => {
+    void loadOverview();
+    if (mainTab === "sessions") void loadSessions();
+    if (mainTab === "bank") void loadQuestionBank();
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeading
+        title="Karat 模拟考洞察"
+        description="追踪完考漏斗、Redo 提分效果、语音延迟、AI 私教高频追问与逐场录像级还原，持续驱动体验迭代。"
+        icon={Headphones}
+      >
+        {/* Timeframe Switcher */}
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm dark:border-slate-700 dark:bg-slate-900">
+          {(
+            [
+              { key: 7, label: "近 7 天" },
+              { key: 30, label: "近 30 天" },
+              { key: "all", label: "全部" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={String(opt.key)}
+              type="button"
+              onClick={() => {
+                setDays(opt.key);
+                setPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                days === opt.key
+                  ? "bg-teal-700 text-white"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRefreshAll}
+          disabled={loadingOverview || loadingSessions || loadingBank}
+          className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <RefreshCw
+            size={15}
+            className={
+              loadingOverview || loadingSessions || loadingBank
+                ? "animate-spin"
+                : ""
+            }
+          />
+          刷新数据
+        </button>
+      </PageHeading>
+
+      {/* Primary View Switcher */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800">
+        {[
+          { id: "overview", label: "运营洞察与体验诊断", icon: Activity },
+          {
+            id: "sessions",
+            label: `场次明细与现场还原 (${overview?.total_sessions ?? 0})`,
+            icon: MessageSquareText,
+          },
+          { id: "bank", label: "题库健康度与管理", icon: BookOpen },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setMainTab(t.id as typeof mainTab)}
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+              mainTab === t.id
+                ? "border-teal-600 text-teal-700 dark:border-teal-400 dark:text-teal-300"
+                : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            <t.icon size={16} />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* VIEW 1: OVERVIEW & UX DIAGNOSTICS                                      */}
+      {/* ===================================================================== */}
+      {mainTab === "overview" && (
+        <>
+          {loadingOverview && !overview ? (
+            <div className="flex h-64 items-center justify-center gap-3 text-sm text-slate-500">
+              <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
+              正在汇总 Karat 模拟考全维度指标...
+            </div>
+          ) : overview ? (
+            <div className="space-y-6">
+              {/* 6 North-Star KPI Cards */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      总场次 / 备考人数
+                    </span>
+                    <Users size={17} />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums">
+                    {formatNumber(overview.total_sessions)}
+                    <span className="ml-1.5 text-sm font-medium text-slate-400">
+                      / {overview.unique_users} 人
+                    </span>
+                  </p>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    进行中 {overview.active_sessions} · 放弃{" "}
+                    {overview.abandoned_sessions}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      完考转化率
+                    </span>
+                    <CheckCircle2 size={17} className="text-emerald-500" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {overview.completion_rate}%
+                  </p>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    完成评级 {overview.completed_sessions} 场
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      平均分 / 达标率
+                    </span>
+                    <Award size={17} className="text-sky-500" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums">
+                    {overview.avg_score != null ? overview.avg_score : "—"}
+                    <span className="ml-1.5 text-sm font-medium text-sky-600 dark:text-sky-400">
+                      {overview.pass_rate}% 达标
+                    </span>
+                  </p>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    Fast Track + Invite 占比
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      Redo 复考提分
+                    </span>
+                    <TrendingUp size={17} className="text-violet-500" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums text-violet-600 dark:text-violet-400">
+                    {overview.redo_avg_delta != null
+                      ? `${overview.redo_avg_delta >= 0 ? "+" : ""}${overview.redo_avg_delta} 分`
+                      : "—"}
+                  </p>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    Redo {overview.redo_sessions} 场（{overview.redo_rate}%）
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      AI 语音响应延迟
+                    </span>
+                    <Gauge size={17} className="text-amber-500" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums">
+                    {overview.avg_latency_ms != null
+                      ? `${(overview.avg_latency_ms / 1000).toFixed(1)}s`
+                      : "—"}
+                  </p>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    P95：
+                    {overview.p95_latency_ms != null
+                      ? `${(overview.p95_latency_ms / 1000).toFixed(1)}s`
+                      : "—"}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      私教复盘 & Token
+                    </span>
+                    <Bot size={17} className="text-teal-500" />
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums">
+                    {overview.debrief_adoption_rate}%
+                  </p>
+                  <p className="mt-1.5 text-sm text-slate-500">
+                    场均 {formatNumber(overview.avg_tokens_per_session)} tok
+                  </p>
+                </div>
+              </div>
+
+              {/* Experience Friction & Anomaly Alert Strip */}
+              <section className="rounded-2xl border border-amber-500/30 bg-amber-50/50 p-4 dark:border-amber-500/25 dark:bg-amber-950/15">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-200">
+                    <AlertTriangle size={17} />
+                    体验摩擦与异常信号（点击可直达排查）
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => jumpToFilteredSessions({ phase: "STALLED" })}
+                      className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
+                    >
+                      疑似停滞（&gt;90m）：
+                      <strong className="ml-1 text-rose-600 dark:text-rose-400">
+                        {overview.stalled_sessions}
+                      </strong>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToFilteredSessions({ anomaly: true })}
+                      className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
+                    >
+                      高延迟（≥5s）：
+                      <strong className="ml-1 text-amber-700 dark:text-amber-300">
+                        {overview.high_latency_sessions}
+                      </strong>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToFilteredSessions({ anomaly: true })}
+                      className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
+                    >
+                      高 Hint（≥3 次）：
+                      <strong className="ml-1">
+                        {overview.high_hint_sessions}
+                      </strong>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToFilteredSessions({ anomaly: true })}
+                      className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
+                    >
+                      进编程未运行代码：
+                      <strong className="ml-1">
+                        {overview.zero_code_run_coding_sessions}
+                      </strong>
+                    </button>
+                    <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium dark:border-slate-700 dark:bg-slate-900">
+                      任务失败：评估 {overview.failed_eval_tasks} · 出题{" "}
+                      {overview.failed_gen_tasks}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Row 2: Phase Progression Funnel + 5-Axis Team Skill Profile */}
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-7 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-base font-bold">
+                      环节推进转化漏斗（定位最大流失点）
+                    </h2>
+                    <span className="text-sm text-slate-400">
+                      占总开考场次比例
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {overview.funnel.map((step) => (
+                      <div key={step.key} className="space-y-1">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="font-medium text-slate-700 dark:text-slate-200">
+                            {step.label}
+                          </span>
+                          <span className="font-mono text-slate-500">
+                            <strong className="text-slate-900 dark:text-white">
+                              {step.count}
+                            </strong>{" "}
+                            场 · {step.rate}%
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-teal-600 to-emerald-500 transition-all"
+                            style={{ width: `${Math.min(100, step.rate)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-base font-bold">
+                      全员五维能力均分（1.0–4.0）
+                    </h2>
+                    <span className="text-sm text-slate-400">定位团队共性短板</span>
+                  </div>
+                  {Object.keys(overview.dimension_averages).length === 0 ? (
+                    <p className="py-12 text-center text-sm text-slate-400">
+                      暂无已评级场次数据
+                    </p>
+                  ) : (
+                    <div className="space-y-3.5">
+                      {Object.entries(DIM_LABELS).map(([k, label]) => {
+                        const val = overview.dimension_averages[k] ?? 0;
+                        const pct = Math.min(100, (val / 4) * 100);
+                        const color =
+                          val >= 3.2
+                            ? "bg-emerald-500"
+                            : val >= 2.5
+                              ? "bg-sky-500"
+                              : "bg-amber-500";
+                        return (
+                          <div key={k} className="space-y-1">
+                            <div className="flex items-center justify-between text-sm">
+                              <span className="font-medium">{label}</span>
+                              <span className="font-mono font-bold">
+                                {val.toFixed(2)} / 4.0
+                              </span>
+                            </div>
+                            <div className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                              <div
+                                className={`h-full rounded-full ${color}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Quick Mode & Language Mix */}
+                  <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <div className="space-y-1.5 text-sm">
+                      <p className="font-semibold text-slate-500">
+                        中文 vs 英文模拟
+                      </p>
+                      {overview.interview_language_breakdown.map((b) => (
+                        <div
+                          key={b.key}
+                          className="flex items-center justify-between"
+                        >
+                          <span>{b.label}</span>
+                          <span className="font-mono font-semibold">
+                            {b.count} ({b.percentage}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="space-y-1.5 text-sm">
+                      <p className="font-semibold text-slate-500">
+                        训练 vs 全真模式
+                      </p>
+                      {overview.mode_breakdown.map((b) => (
+                        <div
+                          key={b.key}
+                          className="flex items-center justify-between"
+                        >
+                          <span>{b.label.split(" ")[0]}</span>
+                          <span className="font-mono font-semibold">
+                            {b.count} ({b.percentage}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Row 3: Daily Activity Trend + Domain Comparison */}
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-6 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-base font-bold">每日模考活跃趋势</h2>
+                    <div className="flex items-center gap-3 text-sm text-slate-500">
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm bg-slate-300 dark:bg-slate-600" />
+                        开考
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm bg-teal-600" />
+                        完考
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex h-44 items-end gap-1.5 pt-2">
+                    {overview.daily_trend.map((d) => {
+                      const hTotal = Math.round(
+                        (d.started / maxDailyCount) * 100
+                      );
+                      const hDone = Math.round(
+                        (d.completed / maxDailyCount) * 100
+                      );
+                      return (
+                        <div
+                          key={d.date}
+                          className="group relative flex h-full flex-1 flex-col items-center justify-end gap-1"
+                          title={`${d.date}: 开考 ${d.started} 场，完考 ${d.completed} 场${
+                            d.avg_score != null ? `，均分 ${d.avg_score}` : ""
+                          }`}
+                        >
+                          <div className="relative flex h-full w-full items-end justify-center">
+                            <div
+                              className="w-full max-w-[22px] rounded-t bg-slate-200 transition dark:bg-slate-700"
+                              style={{
+                                height: `${d.started > 0 ? Math.max(8, hTotal) : 3}%`,
+                              }}
+                            />
+                            {d.completed > 0 && (
+                              <div
+                                className="absolute bottom-0 w-full max-w-[22px] rounded-t bg-teal-600 transition"
+                                style={{ height: `${Math.max(8, hDone)}%` }}
+                              />
+                            )}
+                          </div>
+                          <span className="text-sm text-slate-400">
+                            {d.date.slice(8)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-6 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-base font-bold">
+                      6 大岗位方向使用与表现
+                    </h2>
+                    <span className="text-sm text-slate-400">
+                      点击方向可筛查场次
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
+                        <tr>
+                          <th className="pb-2.5 font-medium">岗位方向</th>
+                          <th className="pb-2.5 text-right font-medium">场次</th>
+                          <th className="pb-2.5 text-right font-medium">完考率</th>
+                          <th className="pb-2.5 text-right font-medium">均分</th>
+                          <th className="pb-2.5 text-right font-medium">
+                            均 Hint
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {overview.domain_stats.map((ds) => (
+                          <tr
+                            key={ds.domain}
+                            onClick={() =>
+                              ds.sessions > 0 &&
+                              jumpToFilteredSessions({ domain: ds.domain })
+                            }
+                            className={
+                              ds.sessions > 0
+                                ? "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                                : "opacity-55"
+                            }
+                          >
+                            <td className="py-2.5 font-medium">
+                              {DOMAIN_LABELS[ds.domain] || ds.domain}
+                            </td>
+                            <td className="py-2.5 text-right font-mono">
+                              {ds.sessions}
+                            </td>
+                            <td className="py-2.5 text-right font-mono">
+                              {ds.sessions ? `${ds.completion_rate}%` : "—"}
+                            </td>
+                            <td className="py-2.5 text-right font-mono font-semibold">
+                              {ds.avg_score != null ? ds.avg_score : "—"}
+                            </td>
+                            <td className="py-2.5 text-right font-mono">
+                              {ds.sessions ? ds.avg_hints : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+
+              {/* Row 4: Top Active Learners + Recent AI Debrief Coach User Questions (VOC Radar) */}
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-7 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-base font-bold">
+                      高频备考学员与成长追踪
+                    </h2>
+                    <span className="text-sm text-slate-400">
+                      按模拟场次排序 Top 10
+                    </span>
+                  </div>
+                  {overview.top_learners.length === 0 ? (
+                    <p className="py-10 text-center text-sm text-slate-400">
+                      暂无活跃学员记录
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
+                          <tr>
+                            <th className="pb-2.5 font-medium">学员</th>
+                            <th className="pb-2.5 text-right font-medium">
+                              场次(中/英)
+                            </th>
+                            <th className="pb-2.5 text-right font-medium">
+                              最高分
+                            </th>
+                            <th className="pb-2.5 text-right font-medium">
+                              首→末涨分
+                            </th>
+                            <th className="pb-2.5 text-right font-medium">
+                              私教追问
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {overview.top_learners.map((u) => (
+                            <tr key={u.user_id}>
+                              <td className="py-2.5">
+                                <div className="font-semibold">{u.username}</div>
+                                <div className="text-sm text-slate-400">
+                                  {u.email}
+                                </div>
+                              </td>
+                              <td className="py-2.5 text-right font-mono">
+                                {u.total_sessions} ({u.zh_sessions}/
+                                {u.en_sessions})
+                              </td>
+                              <td className="py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                {u.best_score != null ? u.best_score : "—"}
+                              </td>
+                              <td className="py-2.5 text-right font-mono font-semibold">
+                                {u.score_lift != null ? (
+                                  <span
+                                    className={
+                                      u.score_lift >= 0
+                                        ? "text-emerald-600 dark:text-emerald-400"
+                                        : "text-rose-500"
+                                    }
+                                  >
+                                    {u.score_lift >= 0 ? "+" : ""}
+                                    {u.score_lift}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                              <td className="py-2.5 text-right font-mono">
+                                {u.debrief_questions}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="flex items-center gap-2 text-base font-bold">
+                      <Sparkles size={16} className="text-teal-600" />
+                      用户高频复盘追问雷达
+                    </h2>
+                    <span className="text-sm text-slate-400">
+                      共 {overview.debrief_chat_messages_total} 条追问
+                    </span>
+                  </div>
+                  {overview.recent_coach_questions.length === 0 ? (
+                    <p className="py-10 text-center text-sm text-slate-400">
+                      暂未收到用户对 AI 复盘私教的追问记录
+                    </p>
+                  ) : (
+                    <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+                      {overview.recent_coach_questions.map((q, idx) => (
+                        <button
+                          key={`${q.session_uid}-${idx}`}
+                          type="button"
+                          onClick={() => void openSessionInspector(q.session_uid)}
+                          className="w-full rounded-xl border border-slate-200 p-3.5 text-left transition hover:border-teal-400 hover:bg-slate-50 dark:border-slate-800 dark:hover:border-teal-600 dark:hover:bg-slate-800/40"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-sm text-slate-500">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
+                              {q.username} ·{" "}
+                              {DOMAIN_LABELS[q.domain] || q.domain}
+                            </span>
+                            <span className="text-teal-600 dark:text-teal-400">
+                              回放 →
+                            </span>
+                          </div>
+                          <p className="mt-1.5 line-clamp-2 text-sm text-slate-700 dark:text-slate-300">
+                            “{q.question}”
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {/* ===================================================================== */}
+      {/* VIEW 2: SESSIONS EXPLORER & REPLAY                                     */}
+      {/* ===================================================================== */}
+      {mainTab === "sessions" && (
+        <div className="space-y-4">
+          {/* Multi-Filter Toolbar */}
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="relative min-w-[220px] flex-1">
+              <Search
+                size={15}
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={keyword}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="搜索用户名、邮箱、题目标题或 Session UID..."
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
+
+            <select
+              value={domainFilter}
+              onChange={(e) => {
+                setDomainFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部岗位方向</option>
+              {Object.entries(DOMAIN_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={langFilter}
+              onChange={(e) => {
+                setLangFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部语言</option>
+              <option value="zh">全中文模拟</option>
+              <option value="en">全英文模拟</option>
+            </select>
+
+            <select
+              value={phaseFilter}
+              onChange={(e) => {
+                setPhaseFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部阶段</option>
+              <option value="COMPLETED">已完成 (COMPLETED)</option>
+              <option value="STALLED">疑似停滞 (&gt;90m)</option>
+              <option value="DISCUSSION">技术问答 (DISCUSSION)</option>
+              <option value="CODING_P1">编程 P1</option>
+              <option value="CODING_P2">编程 P2</option>
+              <option value="CODING_P3">编程 P3</option>
+              <option value="ABANDONED">已放弃</option>
+            </select>
+
+            <select
+              value={recFilter}
+              onChange={(e) => {
+                setRecFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部评级</option>
+              <option value="Fast Track">Fast Track</option>
+              <option value="Invite to Next Round">Invite to Next Round</option>
+              <option value="Requires Further Review">
+                Requires Further Review
+              </option>
+              <option value="Do Not Pursue">Do Not Pursue</option>
+            </select>
+
+            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 font-medium dark:border-slate-700 dark:bg-slate-800">
+              <input
+                type="checkbox"
+                checked={anomalyOnly}
+                onChange={(e) => {
+                  setAnomalyOnly(e.target.checked);
+                  setPage(1);
+                }}
+                className="accent-teal-600"
+              />
+              <Filter size={14} className="text-amber-500" />
+              仅看异常/摩擦场次
+            </label>
+          </div>
+
+          {/* Sessions Table */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            {loadingSessions && !sessionsData ? (
+              <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
+                <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
+                正在加载场次列表...
+              </div>
+            ) : !sessionsData || sessionsData.items.length === 0 ? (
+              <div className="py-16 text-center text-sm text-slate-400">
+                没有匹配筛选条件的 Karat 模拟考场次。
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">用户</th>
+                        <th className="px-4 py-3 font-semibold">
+                          题目 & 配置
+                        </th>
+                        <th className="px-4 py-3 font-semibold">阶段 / 进度</th>
+                        <th className="px-4 py-3 font-semibold">评级 & 得分</th>
+                        <th className="px-4 py-3 font-semibold">
+                          体验指标（延迟/轮次/沙箱）
+                        </th>
+                        <th className="px-4 py-3 font-semibold">摩擦标记</th>
+                        <th className="px-4 py-3 font-semibold">时间</th>
+                        <th className="px-4 py-3 text-right font-semibold">
+                          操作
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {sessionsData.items.map((item: KaratAdminSessionItem) => (
+                        <tr
+                          key={item.session_uid}
+                          className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-semibold">{item.username}</div>
+                            <div className="text-sm text-slate-400">
+                              {item.email}
+                            </div>
+                          </td>
+                          <td className="max-w-[260px] px-4 py-3">
+                            <div className="truncate font-medium">
+                              {item.question_title}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-500">
+                              <span>
+                                {DOMAIN_LABELS[item.domain] || item.domain}
+                              </span>
+                              <span>·</span>
+                              <span className="uppercase">{item.language}</span>
+                              <span>·</span>
+                              <span>
+                                {item.interview_language === "zh"
+                                  ? "中文"
+                                  : "EN"}
+                              </span>
+                              {item.is_redo && (
+                                <span className="rounded bg-violet-500/15 px-1.5 text-violet-600 dark:text-violet-300">
+                                  Redo
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-mono font-medium">
+                              {item.phase}
+                            </div>
+                            <div className="text-sm text-slate-400">
+                              Part {item.unlocked_part} ·{" "}
+                              {fmtDurationMin(item.duration_used_seconds)}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {item.karat_recommendation ? (
+                              <div className="space-y-1">
+                                <span
+                                  className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${tierBadgeClass(
+                                    item.karat_recommendation
+                                  )}`}
+                                >
+                                  {item.karat_recommendation}
+                                </span>
+                                <div className="font-mono font-bold">
+                                  {item.overall_score} 分
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">未评级</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-sm">
+                            <div>
+                              延迟{" "}
+                              <span
+                                className={
+                                  (item.avg_latency_ms || 0) >= 5000
+                                    ? "font-bold text-rose-600 dark:text-rose-400"
+                                    : ""
+                                }
+                              >
+                                {item.avg_latency_ms != null
+                                  ? `${item.avg_latency_ms}ms`
+                                  : "—"}
+                              </span>
+                            </div>
+                            <div className="text-slate-500">
+                              {item.turn_count} 轮 · 跑码 {item.code_run_count} ·
+                              Hint {item.hint_count} · 私教{" "}
+                              {item.debrief_question_count}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {item.friction_flags.length === 0 ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                正常
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {item.friction_flags.map((f) => (
+                                  <span
+                                    key={f}
+                                    className="rounded-md bg-rose-500/15 px-2 py-0.5 font-medium text-rose-700 dark:text-rose-300"
+                                  >
+                                    {f}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock size={13} />
+                              {formatDateTime(item.created_at)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void openSessionInspector(item.session_uid)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white hover:bg-teal-500"
+                            >
+                              <Eye size={14} />
+                              回放
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pagination */}
+                <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+                  <span className="text-slate-500">
+                    共 {sessionsData.pagination.total} 场 · 第{" "}
+                    {sessionsData.pagination.page} /{" "}
+                    {sessionsData.pagination.total_pages} 页
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
+                    >
+                      上一页
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= sessionsData.pagination.total_pages}
+                      onClick={() => setPage((p) => p + 1)}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
+                    >
+                      下一页
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* VIEW 3: QUESTION BANK ANALYTICS & STATUS CONTROL                       */}
+      {/* ===================================================================== */}
+      {mainTab === "bank" && (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          {loadingBank && questionSets.length === 0 ? (
+            <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
+              <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
+              正在加载 Karat 题库健康度...
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">题组名称</th>
+                    <th className="px-4 py-3 font-semibold">方向 / 职级</th>
+                    <th className="px-4 py-3 font-semibold">来源</th>
+                    <th className="px-4 py-3 text-right font-semibold">
+                      使用场次
+                    </th>
+                    <th className="px-4 py-3 text-right font-semibold">
+                      完考率
+                    </th>
+                    <th className="px-4 py-3 text-right font-semibold">均分</th>
+                    <th className="px-4 py-3 text-right font-semibold">
+                      均 Hint / 解锁 Part
+                    </th>
+                    <th className="px-4 py-3 font-semibold">状态</th>
+                    <th className="px-4 py-3 text-right font-semibold">管理</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {questionSets.map((q) => (
+                    <tr
+                      key={q.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                    >
+                      <td className="max-w-[300px] px-4 py-3">
+                        <div className="truncate font-semibold">
+                          {q.title_zh || q.title}
+                        </div>
+                        <div className="truncate font-mono text-sm text-slate-400">
+                          {q.slug}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-medium">
+                          {DOMAIN_LABELS[q.domain] || q.domain}
+                        </span>
+                        <span className="ml-1.5 uppercase text-slate-400">
+                          {q.level}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {q.is_seeded ? (
+                          <span className="rounded-md bg-teal-500/15 px-2 py-0.5 font-medium text-teal-700 dark:text-teal-300">
+                            内置双语题库
+                          </span>
+                        ) : (
+                          <span className="rounded-md bg-violet-500/15 px-2 py-0.5 font-medium text-violet-700 dark:text-violet-300">
+                            AI 定制（{q.creator_username || "用户"}）
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {q.sessions_count}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {q.sessions_count ? `${q.completion_rate}%` : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold">
+                        {q.avg_score != null ? q.avg_score : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {q.sessions_count
+                          ? `${q.avg_hints ?? 0} / P${q.avg_unlocked_part ?? 0}`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                            q.verification_status === "verified"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : q.verification_status === "disabled"
+                                ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+                                : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                          }`}
+                        >
+                          {q.verification_status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          disabled={updatingQsetId === q.id}
+                          onClick={() => void handleToggleQuestionSet(q)}
+                          className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                        >
+                          {q.verification_status === "verified"
+                            ? "停用"
+                            : "启用"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Session Replay Slide-over Drawer */}
+      <KaratSessionInspectorDrawer
+        open={drawerOpen}
+        loading={drawerLoading}
+        detail={drawerDetail}
+        error={drawerError}
+        onClose={() => setDrawerOpen(false)}
+      />
+    </div>
+  );
+}

@@ -9,13 +9,15 @@ export interface RecordedAudioResult {
 }
 
 /**
- * Browser microphone recorder with real-time RMS volume metering and optional auto-silence stop (VAD).
+ * Browser microphone recorder with real-time RMS volume metering,
+ * sustained vocal-energy gating, and optional auto-silence stop (VAD).
  */
 export function useVoiceRecorder(options?: {
   autoStopOnSilence?: boolean;
   silenceThreshold?: number;
   silenceDurationMs?: number;
   onAutoStop?: (result: RecordedAudioResult) => void;
+  onNoSpeech?: () => void;
 }) {
   const [isRecording, setIsRecording] = useState(false);
   const [micLevel, setMicLevel] = useState(0); // 0..100
@@ -30,7 +32,7 @@ export function useVoiceRecorder(options?: {
   const resolveStopRef = useRef<((res: RecordedAudioResult | null) => void) | null>(
     null
   );
-  const spokeDetectedRef = useRef(false);
+  const loudFramesRef = useRef(0);
   const lastLoudAtRef = useRef<number>(0);
   const autoStopTriggeredRef = useRef(false);
 
@@ -101,7 +103,7 @@ export function useVoiceRecorder(options?: {
       recorderRef.current = recorder;
       chunksRef.current = [];
       startTimeRef.current = Date.now();
-      spokeDetectedRef.current = false;
+      loudFramesRef.current = 0;
       lastLoudAtRef.current = Date.now();
       autoStopTriggeredRef.current = false;
 
@@ -115,14 +117,19 @@ export function useVoiceRecorder(options?: {
         const finalMime = recorder.mimeType || mimeType || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: finalMime });
         const durationMs = Date.now() - startTimeRef.current;
+        const hadSustainedSpeech = loudFramesRef.current >= 4;
         stopMeterAndStream();
         setIsRecording(false);
         recorderRef.current = null;
 
         const result: RecordedAudioResult | null =
-          blob.size > 200 && durationMs >= 250
+          hadSustainedSpeech && blob.size > 1000 && durationMs >= 400
             ? { blob, mimeType: finalMime, durationMs }
             : null;
+
+        if (!result && durationMs >= 350 && optionsRef.current?.onNoSpeech) {
+          optionsRef.current.onNoSpeech();
+        }
 
         if (resolveStopRef.current) {
           const fn = resolveStopRef.current;
@@ -133,7 +140,7 @@ export function useVoiceRecorder(options?: {
         }
       };
 
-      // Live volume analyzer + optional VAD auto-silence cutoff
+      // Live volume analyzer + sustained-speech gated VAD auto-silence cutoff
       const audioCtx = new AudioContext();
       audioCtxRef.current = audioCtx;
       const source = audioCtx.createMediaStreamSource(stream);
@@ -155,14 +162,14 @@ export function useVoiceRecorder(options?: {
         setMicLevel(level);
 
         const cfg = optionsRef.current;
-        const threshold = cfg?.silenceThreshold ?? 7;
+        const threshold = cfg?.silenceThreshold ?? 8;
         const silenceMs = cfg?.silenceDurationMs ?? 1900;
         if (level >= threshold) {
-          spokeDetectedRef.current = true;
+          loudFramesRef.current += 1;
           lastLoudAtRef.current = Date.now();
         } else if (
           cfg?.autoStopOnSilence &&
-          spokeDetectedRef.current &&
+          loudFramesRef.current >= 6 &&
           Date.now() - lastLoudAtRef.current >= silenceMs &&
           Date.now() - startTimeRef.current >= 900
         ) {

@@ -4,6 +4,7 @@ import Link from "@/components/cms/CmsLink";
 import { useCallback, useEffect } from "react";
 import {
   ArrowUpRight,
+  Headphones,
   LayoutDashboard,
   LayoutTemplate,
   RefreshCw,
@@ -198,6 +199,24 @@ export default function CMSOverview() {
                 />
               </Link>
             ))}
+            <Link
+              href="/cms/karat"
+              className="group flex items-center gap-3 py-5"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 group-hover:bg-teal-100 dark:bg-teal-900/60 dark:text-teal-200">
+                <Headphones size={18} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-medium">Karat 模拟考洞察</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-400">
+                  查看完考转化漏斗、Redo 提分幅度、AI 语音延迟、场次对话回放与题库健康度。
+                </p>
+              </div>
+              <ArrowUpRight
+                size={16}
+                className="ml-auto shrink-0 text-slate-300 group-hover:text-teal-600"
+              />
+            </Link>
           </div>
         </section>
         <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
