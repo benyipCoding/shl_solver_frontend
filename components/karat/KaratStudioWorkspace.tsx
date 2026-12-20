@@ -163,6 +163,9 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   const [consoleHeightRatio, setConsoleHeightRatio] = useState<number>(30); // % of editor+console height
   const [isResizingConsole, setIsResizingConsole] = useState<boolean>(false);
   const editorSplitRef = useRef<HTMLDivElement | null>(null);
+  const [transcriptHeightRatio, setTranscriptHeightRatio] = useState<number | null>(null); // null = smart phase default
+  const [isResizingTranscript, setIsResizingTranscript] = useState<boolean>(false);
+  const leftSplitRef = useRef<HTMLDivElement | null>(null);
 
   // Evaluation Overlay states
   const [isFinishing, setIsFinishing] = useState(false);
@@ -210,6 +213,16 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       if (Number.isFinite(savedRatio) && savedRatio >= 14 && savedRatio <= 76) {
         setConsoleHeightRatio(savedRatio);
       }
+      const savedTranscriptRatio = Number(
+        window.localStorage.getItem("karat_transcript_ratio")
+      );
+      if (
+        Number.isFinite(savedTranscriptRatio) &&
+        savedTranscriptRatio >= 18 &&
+        savedTranscriptRatio <= 78
+      ) {
+        setTranscriptHeightRatio(savedTranscriptRatio);
+      }
       const savedAutoStop = window.localStorage.getItem("karat_auto_stop_enabled");
       if (savedAutoStop === "0" || savedAutoStop === "false") {
         setAutoStopEnabled(false);
@@ -254,6 +267,57 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       // ignore
     }
   }, []);
+
+  const updateTranscriptRatio = useCallback((nextRatio: number | null) => {
+    if (nextRatio === null) {
+      setTranscriptHeightRatio(null);
+      try {
+        window.localStorage.removeItem("karat_transcript_ratio");
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const clamped = Math.max(18, Math.min(78, Math.round(nextRatio * 10) / 10));
+    setTranscriptHeightRatio(clamped);
+    try {
+      window.localStorage.setItem("karat_transcript_ratio", String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleTranscriptSplitterPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setIsResizingTranscript(true);
+    },
+    []
+  );
+
+  const handleTranscriptSplitterPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isResizingTranscript || !leftSplitRef.current) return;
+      const rect = leftSplitRef.current.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const distFromBottom = rect.bottom - e.clientY;
+      const pct = (distFromBottom / rect.height) * 100;
+      updateTranscriptRatio(pct);
+    },
+    [isResizingTranscript, updateTranscriptRatio]
+  );
+
+  const handleTranscriptSplitterPointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isResizingTranscript) return;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      setIsResizingTranscript(false);
+    },
+    [isResizingTranscript]
+  );
 
   const handleToggleAutoStop = useCallback(() => {
     setAutoStopEnabled((prev) => {
@@ -1167,108 +1231,113 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             )}
           </div>
 
-          {/* English Prompt Area */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-5 select-text">
-            {session.unlocked_part === 0 ? (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-5 space-y-3">
-                  <div className="text-sm uppercase tracking-wider text-indigo-300 font-semibold">
-                    {isZh
-                      ? "阶段一 · 专业技术问答（全中文流程模拟）"
-                      : "Phase 1 · Technical Discussion (English Only)"}
-                  </div>
-                  <p className="text-base leading-relaxed text-slate-100">
-                    {session.current_discussion_prompt ||
-                      (isZh
-                        ? "请仔细听取 Karat 面试官提问，并用中文清晰阐述你的技术方案与权衡。"
-                        : "Listen carefully to the Karat Interview Engineer and answer in English.")}
-                  </p>
-                  <p className="text-sm text-slate-400">
-                    {isZh
-                      ? "答题技巧：先直奔核心结论，再解释具体落地方案，最后补充边界异常或性能权衡。"
-                      : "Tip: Structure your spoken answer clearly — state the core issue first, explain your concrete fix, and mention trade-offs."}
-                  </p>
-                  <div className="pt-2 border-t border-indigo-500/20 text-sm text-emerald-300/90">
-                    节奏说明：全程由 AI 面试官自动把控切题——直接开口回答即可，无需手动点击跳过按钮。
-                  </div>
-                </div>
-              </div>
-            ) : activePartObj ? (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-3.5 py-2.5 text-sm text-emerald-200 leading-relaxed">
-                  <span className="font-semibold text-emerald-300">本关流程：</span>
-                  ① 先口述解题思路 ➔ ② 面试官确认放行后直接在右侧写代码 ➔ ③ 写完点右上角{" "}
-                  <span className="font-semibold text-white">Run Sample Tests</span>{" "}
-                  自动验收并解锁下一问
-                </div>
-                <h2 className="text-lg font-bold text-white tracking-tight">
-                  {activePartObj.title}
-                </h2>
-                <div className="prose prose-invert prose-base max-w-none prose-pre:bg-slate-900 prose-pre:border prose-pre:border-slate-800 prose-code:text-emerald-300 prose-headings:text-slate-100 text-slate-200 leading-relaxed">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {activePartObj.prompt_markdown_en}
-                  </ReactMarkdown>
-                </div>
-
-                {/* Practice Mode English-to-English Glossary */}
-                {!isExamMode &&
-                  Object.keys(activePartObj.glossary_en || {}).length > 0 && (
-                    <div className="pt-3 border-t border-slate-800 space-y-2">
-                      <div className="text-sm font-semibold text-sky-300 uppercase tracking-wide">
-                        {isZh
-                          ? "训练模式 · 关键术语速查（点击查看解释）"
-                          : "Practice Mode · English Terminology Glossary (Click to inspect)"}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {Object.entries(activePartObj.glossary_en).map(
-                          ([term, def]) => (
-                            <button
-                              key={term}
-                              onClick={() =>
-                                setActiveGlossaryTerm(
-                                  activeGlossaryTerm === term ? null : term
-                                )
-                              }
-                              className={`px-2.5 py-1 rounded-full text-sm border transition ${
-                                activeGlossaryTerm === term
-                                  ? "bg-sky-500/20 border-sky-400 text-sky-200"
-                                  : "bg-slate-900 border-slate-700 text-slate-300 hover:border-sky-500/50"
-                              }`}
-                              title={def}
-                            >
-                              {term}
-                            </button>
-                          )
-                        )}
-                      </div>
-                      {activeGlossaryTerm &&
-                        activePartObj.glossary_en[activeGlossaryTerm] && (
-                          <div className="rounded-lg bg-sky-950/40 border border-sky-500/30 p-3 text-sm text-sky-100">
-                            <span className="font-semibold">{activeGlossaryTerm}:</span>{" "}
-                            {activePartObj.glossary_en[activeGlossaryTerm]}
-                          </div>
-                        )}
+          {/* Resizable Left Split Container: Top Prompt Area + Bottom Live Subtitles */}
+          <div
+            ref={leftSplitRef}
+            className="flex-1 min-h-0 flex flex-col relative"
+          >
+            {/* Top Panel: Discussion / Coding Problem Statement */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 select-text">
+              {session.unlocked_part === 0 ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-5 space-y-3">
+                    <div className="text-sm uppercase tracking-wider text-indigo-300 font-semibold">
+                      {isZh
+                        ? "阶段一 · 专业技术问答（全中文流程模拟）"
+                        : "Phase 1 · Technical Discussion (English Only)"}
                     </div>
-                  )}
-              </div>
-            ) : null}
+                    <p className="text-base leading-relaxed text-slate-100">
+                      {session.current_discussion_prompt ||
+                        (isZh
+                          ? "请仔细听取 Karat 面试官提问，并用中文清晰阐述你的技术方案与权衡。"
+                          : "Listen carefully to the Karat Interview Engineer and answer in English.")}
+                    </p>
+                    <p className="text-sm text-slate-400">
+                      {isZh
+                        ? "答题技巧：先直奔核心结论，再解释具体落地方案，最后补充边界异常或性能权衡。"
+                        : "Tip: Structure your spoken answer clearly — state the core issue first, explain your concrete fix, and mention trade-offs."}
+                    </p>
+                    <div className="pt-2 border-t border-indigo-500/20 text-sm text-emerald-300/90">
+                      节奏说明：全程由 AI 面试官自动把控切题——直接开口回答即可，无需手动点击跳过按钮。
+                    </div>
+                  </div>
+                </div>
+              ) : activePartObj ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-3.5 py-2.5 text-sm text-emerald-200 leading-relaxed">
+                    <span className="font-semibold text-emerald-300">本关流程：</span>
+                    ① 先口述解题思路 ➔ ② 面试官确认放行后直接在右侧写代码 ➔ ③ 写完点右上角{" "}
+                    <span className="font-semibold text-white">Run Sample Tests</span>{" "}
+                    自动验收并解锁下一问
+                  </div>
+                  <h2 className="text-lg font-bold text-white tracking-tight">
+                    {activePartObj.title}
+                  </h2>
+                  <div className="prose prose-invert prose-base max-w-none prose-pre:bg-slate-900 prose-pre:border prose-pre:border-slate-800 prose-code:text-emerald-300 prose-headings:text-slate-100 text-slate-200 leading-relaxed">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {activePartObj.prompt_markdown_en}
+                    </ReactMarkdown>
+                  </div>
 
-            {/* Live Transcript / Subtitles Panel */}
-            <div className="pt-4 border-t border-slate-800">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-semibold uppercase tracking-wider text-slate-400">
-                  Live Interview Audio Log
-                </span>
-                {isExamMode && (
-                  <span className="flex items-center gap-1 text-sm text-rose-300">
-                    <EyeOff className="w-3 h-3" />
-                    Exam Mode: Live subtitles hidden
+                  {/* Practice Mode English-to-English Glossary */}
+                  {!isExamMode &&
+                    Object.keys(activePartObj.glossary_en || {}).length > 0 && (
+                      <div className="pt-3 border-t border-slate-800 space-y-2">
+                        <div className="text-sm font-semibold text-sky-300 uppercase tracking-wide">
+                          {isZh
+                            ? "训练模式 · 关键术语速查（点击查看解释）"
+                            : "Practice Mode · English Terminology Glossary (Click to inspect)"}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {Object.entries(activePartObj.glossary_en).map(
+                            ([term, def]) => (
+                              <button
+                                key={term}
+                                onClick={() =>
+                                  setActiveGlossaryTerm(
+                                    activeGlossaryTerm === term ? null : term
+                                  )
+                                }
+                                className={`px-2.5 py-1 rounded-full text-sm border transition ${
+                                  activeGlossaryTerm === term
+                                    ? "bg-sky-500/20 border-sky-400 text-sky-200"
+                                    : "bg-slate-900 border-slate-700 text-slate-300 hover:border-sky-500/50"
+                                }`}
+                                title={def}
+                              >
+                                {term}
+                              </button>
+                            )
+                          )}
+                        </div>
+                        {activeGlossaryTerm &&
+                          activePartObj.glossary_en[activeGlossaryTerm] && (
+                            <div className="rounded-lg bg-sky-950/40 border border-sky-500/30 p-3 text-sm text-sky-100">
+                              <span className="font-semibold">
+                                {activeGlossaryTerm}:
+                              </span>{" "}
+                              {activePartObj.glossary_en[activeGlossaryTerm]}
+                            </div>
+                          )}
+                      </div>
+                    )}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Bottom Panel: Exam Mode Notice OR Resizable Live Subtitles */}
+            {isExamMode ? (
+              <div className="shrink-0 border-t border-slate-800 bg-slate-900/70 px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                    Live Interview Audio Log
                   </span>
-                )}
-              </div>
-
-              {isExamMode ? (
-                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400 flex items-start gap-2.5">
+                  <span className="flex items-center gap-1 text-sm text-rose-300">
+                    <EyeOff className="w-3.5 h-3.5" />
+                    Exam Mode: 实时字幕已隐藏
+                  </span>
+                </div>
+                <div className="text-sm text-slate-400 flex items-start gap-2.5 leading-relaxed">
                   <Volume2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
                     {isZh ? (
@@ -1290,40 +1359,126 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                     )}
                   </div>
                 </div>
-              ) : showSubtitlesInPractice ? (
-                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                  {transcript.map((turn) => (
+              </div>
+            ) : showSubtitlesInPractice ? (
+              (() => {
+                const defaultTranscriptRatio =
+                  session.unlocked_part === 0 ? 58 : 38;
+                const effectiveTranscriptRatio =
+                  transcriptHeightRatio ?? defaultTranscriptRatio;
+                const isExpanded = effectiveTranscriptRatio >= 62;
+                return (
+                  <>
+                    {/* Draggable Horizontal Resize Handle (Prompt ⇕ Live Subtitles) */}
                     <div
-                      key={`${turn.seq}-${turn.role}`}
-                      className={`rounded-lg px-3 py-2 text-sm leading-relaxed ${
-                        turn.role === "interviewer"
-                          ? "bg-slate-900 border border-slate-800 text-slate-200"
-                          : "bg-indigo-950/50 border border-indigo-500/30 text-indigo-100 ml-6"
+                      role="separator"
+                      aria-orientation="horizontal"
+                      aria-label="上下拖动调节题目区与实时字幕高度比例"
+                      title="上下拖动调节题目与字幕窗口高度比例（双击重置默认比例）"
+                      onPointerDown={handleTranscriptSplitterPointerDown}
+                      onPointerMove={handleTranscriptSplitterPointerMove}
+                      onPointerUp={handleTranscriptSplitterPointerUp}
+                      onPointerCancel={handleTranscriptSplitterPointerUp}
+                      onDoubleClick={() => updateTranscriptRatio(null)}
+                      className={`h-2.5 shrink-0 cursor-row-resize group flex items-center justify-center border-y transition-colors touch-none ${
+                        isResizingTranscript
+                          ? "bg-indigo-500/30 border-indigo-400"
+                          : "bg-slate-900 border-slate-800 hover:bg-indigo-500/20 hover:border-indigo-500/50"
                       }`}
                     >
-                      <div className="flex items-center justify-between text-sm uppercase tracking-wide mb-1 opacity-70">
-                        <span>
-                          {turn.role === "interviewer"
-                            ? "Karat Interview Engineer"
-                            : "You"}
-                        </span>
-                        <span>{formatClock(turn.elapsed_seconds)}</span>
-                      </div>
-                      <p>{turn.text}</p>
+                      <span
+                        className={`w-12 h-1 rounded-full transition-colors ${
+                          isResizingTranscript
+                            ? "bg-indigo-300"
+                            : "bg-slate-600 group-hover:bg-indigo-400"
+                        }`}
+                      />
                     </div>
-                  ))}
-                  {streamingAiText && (
-                    <div className="rounded-lg px-3 py-2 text-sm leading-relaxed bg-slate-900 border border-emerald-500/30 text-emerald-100">
-                      <div className="text-sm uppercase tracking-wide mb-1 text-emerald-400">
-                        Karat Interview Engineer (speaking...)
+
+                    {/* Full-Height Resizable Live Subtitles Panel */}
+                    <div
+                      style={{ height: `${effectiveTranscriptRatio}%` }}
+                      className="min-h-[140px] shrink-0 bg-slate-950/75 flex flex-col"
+                    >
+                      <div className="min-h-10 py-1.5 px-4 border-b border-slate-800/90 bg-slate-900/50 flex items-center justify-between gap-2 shrink-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold uppercase tracking-wider text-slate-300">
+                            Live Interview Audio Log
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-sm font-mono">
+                            {transcript.length} 条
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateTranscriptRatio(
+                              isExpanded ? defaultTranscriptRatio : 70
+                            )
+                          }
+                          className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white flex items-center gap-1 text-sm transition"
+                          title={
+                            isExpanded
+                              ? "还原字幕默认高度"
+                              : "放大字幕区域查看完整对话"
+                          }
+                        >
+                          {isExpanded ? (
+                            <>
+                              <Minimize2 className="w-3.5 h-3.5" />
+                              <span>还原</span>
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="w-3.5 h-3.5" />
+                              <span>展开</span>
+                            </>
+                          )}
+                        </button>
                       </div>
-                      <p>{streamingAiText}</p>
+
+                      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5 select-text">
+                        {transcript.length === 0 && !streamingAiText ? (
+                          <p className="text-sm text-slate-500">
+                            面试官开场后，对话字幕将实时显示在这里…
+                          </p>
+                        ) : (
+                          transcript.map((turn) => (
+                            <div
+                              key={`${turn.seq}-${turn.role}`}
+                              className={`rounded-lg px-3.5 py-2.5 text-sm leading-relaxed ${
+                                turn.role === "interviewer"
+                                  ? "bg-slate-900 border border-slate-800 text-slate-200"
+                                  : "bg-indigo-950/50 border border-indigo-500/30 text-indigo-100 ml-6"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-sm uppercase tracking-wide mb-1 opacity-70">
+                                <span>
+                                  {turn.role === "interviewer"
+                                    ? "Karat Interview Engineer"
+                                    : "You"}
+                                </span>
+                                <span>{formatClock(turn.elapsed_seconds)}</span>
+                              </div>
+                              <p>{turn.text}</p>
+                            </div>
+                          ))
+                        )}
+                        {streamingAiText && (
+                          <div className="rounded-lg px-3.5 py-2.5 text-sm leading-relaxed bg-slate-900 border border-emerald-500/30 text-emerald-100">
+                            <div className="text-sm uppercase tracking-wide mb-1 text-emerald-400">
+                              Karat Interview Engineer (speaking...)
+                            </div>
+                            <p>{streamingAiText}</p>
+                          </div>
+                        )}
+                        <div ref={transcriptEndRef} />
+                      </div>
                     </div>
-                  )}
-                  <div ref={transcriptEndRef} />
-                </div>
-              ) : null}
-            </div>
+                  </>
+                );
+              })()
+            ) : null}
           </div>
         </section>
 
