@@ -103,6 +103,7 @@ export const listAdminUsers = async (
     is_active: toBooleanQuery(filters.isActive),
     is_staff: toBooleanQuery(filters.isStaff),
     is_superuser: toBooleanQuery(filters.isSuperuser),
+    can_use_karat_autopilot: toBooleanQuery(filters.canUseKaratAutopilot),
   });
 
   return requestApi<AdminListResponse<AdminUserSummary>>(

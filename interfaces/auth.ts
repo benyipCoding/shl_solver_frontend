@@ -31,6 +31,7 @@ export interface User {
   username: string;
   is_staff: boolean;
   is_superuser: boolean;
+  can_use_karat_autopilot?: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [key: string]: any;
 }

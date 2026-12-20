@@ -146,6 +146,11 @@ export default function AdminDetailDrawer({
                       >
                         {role.label}
                       </span>
+                      {(user.can_use_karat_autopilot || user.is_superuser) && (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                          ⚡ Karat 直通车
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -164,6 +169,16 @@ export default function AdminDetailDrawer({
                 <div className="grid gap-3 md:grid-cols-2">
                   <DetailItem label="用户 ID" value={String(user.id)} />
                   <DetailItem label="手机号" value={user.mobile_phone || "-"} />
+                  <DetailItem
+                    label="Karat 直通车权限"
+                    value={
+                      user.can_use_karat_autopilot
+                        ? "已授权（可使用 AI 代答/代写测试）"
+                        : user.is_superuser
+                          ? "超级管理员默认享有"
+                          : "未授权"
+                    }
+                  />
                   <DetailItem
                     label="免费点数"
                     value={formatNumber(user.free_credits)}

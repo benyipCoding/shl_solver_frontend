@@ -10,6 +10,7 @@ import toast from "react-hot-toast";
 import {
   AlertTriangle,
   ArrowLeft,
+  Bot,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -24,19 +25,25 @@ import {
   MicOff,
   Minimize2,
   Play,
+  Rocket,
   RotateCcw,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   Terminal,
   Volume2,
   VolumeX,
   XCircle,
+  Zap,
 } from "lucide-react";
 
 import { useFetch } from "@/context/FetchContext";
 import {
   CodeExecutionResponse,
+  KaratAdminAutopilotResponse,
+  KaratAutopilotAction,
+  KaratAutopilotQuality,
   KaratLanguage,
   KaratSessionDetail,
   KaratStateUpdateEvent,
@@ -161,6 +168,15 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   const [isFinishing, setIsFinishing] = useState(false);
   const [evalMessage, setEvalMessage] = useState<string>("");
 
+  // Role-gated QA Autopilot ("直通车模式") states — verified server-side via /api/user/me
+  const [canUseAutopilot, setCanUseAutopilot] = useState<boolean>(false);
+  const [autopilotOpen, setAutopilotOpen] = useState<boolean>(false);
+  const [autopilotQuality, setAutopilotQuality] =
+    useState<KaratAutopilotQuality>("correct");
+  const [autopilotBusy, setAutopilotBusy] = useState<
+    null | "answer_send" | "answer_fill" | "code_fill" | "code_run"
+  >(null);
+
   const abortRef = useRef<AbortController | null>(null);
   const lastCandidateSpeechAtRef = useRef<number>(Date.now());
   const nudgedPartsRef = useRef<Set<number>>(new Set());
@@ -208,6 +224,26 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       // Ignore storage access errors in private mode
     }
   }, []);
+
+  // Verify real autopilot permission (is_superuser or can_use_karat_autopilot) from backend
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await customFetch("/api/user/me", {}, false);
+        if (!res.ok || !active) return;
+        const json = await res.json();
+        const me = json?.data ?? json;
+        const allowed = Boolean(me?.is_superuser || me?.can_use_karat_autopilot);
+        if (active) setCanUseAutopilot(allowed);
+      } catch {
+        // Unauthorized or unverified: keep strictly hidden
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [customFetch]);
 
   const updateConsoleRatio = useCallback((nextRatio: number) => {
     const clamped = Math.max(14, Math.min(76, Math.round(nextRatio * 10) / 10));
@@ -699,7 +735,9 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     }
   };
 
-  const handleSubmitVisibleTests = async () => {
+  const handleSubmitVisibleTests = async (overrideCode?: string) => {
+    const codeToSubmit =
+      typeof overrideCode === "string" ? overrideCode : currentCode;
     lastCandidateSpeechAtRef.current = Date.now();
     setIsSubmittingTests(true);
     setConsoleTab("tests");
@@ -712,7 +750,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           body: JSON.stringify({
             part_number: activePartTab,
             language,
-            code: currentCode,
+            code: codeToSubmit,
             elapsed_seconds: elapsedSec,
           }),
         },
@@ -740,6 +778,96 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       toast.error("样例测试执行异常");
     } finally {
       setIsSubmittingTests(false);
+    }
+  };
+
+  const requestAdminAutopilot = async (
+    action: KaratAutopilotAction
+  ): Promise<KaratAdminAutopilotResponse | null> => {
+    const res = await customFetch(
+      `/api/karat/sessions/${session.session_uid}/admin/autopilot`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          quality: autopilotQuality,
+          part_number: activePartTab,
+          language,
+          current_code: currentCode,
+        }),
+      },
+      true
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error || data.message || "超管直通车生成失败");
+      return null;
+    }
+    return data as KaratAdminAutopilotResponse;
+  };
+
+  const handleAutopilotAnswer = async (autoSend: boolean) => {
+    if (!canUseAutopilot || autopilotBusy) return;
+    if (autoSend && (aiStatus === "transcribing" || aiStatus === "thinking")) {
+      return;
+    }
+    setAutopilotBusy(autoSend ? "answer_send" : "answer_fill");
+    try {
+      if (autoSend && aiStatus === "speaking") {
+        handleBargeIn();
+      }
+      const result = await requestAdminAutopilot("answer");
+      if (!result?.answer_text) return;
+      if (result.explanation) {
+        toast(result.explanation, { icon: "⚡" });
+      }
+      if (autoSend) {
+        setTextInput("");
+        await sendCandidateTurn({ text: result.answer_text });
+      } else {
+        setTextInput(result.answer_text);
+      }
+    } catch {
+      toast.error("AI 代答请求异常");
+    } finally {
+      setAutopilotBusy(null);
+    }
+  };
+
+  const handleAutopilotCode = async (autoRunTests: boolean) => {
+    if (!canUseAutopilot || autopilotBusy || session.unlocked_part < 1) return;
+    setAutopilotBusy(autoRunTests ? "code_run" : "code_fill");
+    try {
+      const result = await requestAdminAutopilot("code");
+      if (!result?.code) return;
+      const partKey = String(activePartTab);
+      codeByPartRef.current = {
+        ...codeByPartRef.current,
+        [partKey]: result.code,
+      };
+      setCodeByPart((prev) => ({
+        ...prev,
+        [partKey]: result.code!,
+      }));
+      toast(
+        result.explanation ||
+          `已填入 Part ${activePartTab}（${
+            autopilotQuality === "correct"
+              ? "正确"
+              : autopilotQuality === "partial"
+                ? "部分正确"
+                : "错误/不会"
+          }）代码`,
+        { icon: "💻" }
+      );
+      if (autoRunTests) {
+        await handleSubmitVisibleTests(result.code);
+      }
+    } catch {
+      toast.error("AI 代写代码请求异常");
+    } finally {
+      setAutopilotBusy(null);
     }
   };
 
@@ -945,6 +1073,22 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             <Clock className="w-4 h-4" />
             {formatClock(remainingSec)}
           </div>
+
+          {canUseAutopilot && (
+            <button
+              type="button"
+              onClick={() => setAutopilotOpen((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-lg text-sm font-semibold border flex items-center gap-1.5 transition ${
+                autopilotOpen
+                  ? "bg-amber-500 text-slate-950 border-amber-400 shadow-sm shadow-amber-500/30"
+                  : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
+              }`}
+              title="已授权测试账号可见：开启直通车测试条，一键让 AI 按正确/部分正确/错误三档代答和代写代码"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              测试直通车
+            </button>
+          )}
 
           <button
             onClick={() => sendProactiveEvent("REQUEST_HINT")}
@@ -1227,7 +1371,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 Run Code
               </button>
               <button
-                onClick={handleSubmitVisibleTests}
+                onClick={() => handleSubmitVisibleTests()}
                 disabled={isSubmittingTests || session.unlocked_part < 1}
                 className="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-sm font-semibold text-white flex items-center gap-1.5 transition"
               >
@@ -1467,6 +1611,128 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           </div>
         </section>
       </div>
+
+      {/* Role-Gated QA Autopilot ("测试直通车") Strip — NEVER rendered for regular users */}
+      {canUseAutopilot && autopilotOpen && (
+        <div className="shrink-0 border-t border-amber-500/40 bg-amber-950/40 px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 text-sm font-bold shrink-0">
+              <ShieldAlert className="w-4 h-4 text-amber-300" />
+              测试直通车（授权测试专用）
+            </span>
+
+            {/* 3-Tier Candidate Quality Selector */}
+            <div className="inline-flex rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 text-sm">
+              <button
+                type="button"
+                onClick={() => setAutopilotQuality("correct")}
+                className={`px-2.5 py-1 rounded-md font-medium transition ${
+                  autopilotQuality === "correct"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+                title="高分候选人表现：覆盖核心要点 / 输出最优全通代码"
+              >
+                正确回答
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutopilotQuality("partial")}
+                className={`px-2.5 py-1 rounded-md font-medium transition ${
+                  autopilotQuality === "partial"
+                    ? "bg-amber-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+                title="中等候选人表现：方向大致对但漏边界或非最优，便于测追问与扣分"
+              >
+                部分正确
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutopilotQuality("wrong")}
+                className={`px-2.5 py-1 rounded-md font-medium transition ${
+                  autopilotQuality === "wrong"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+                title="卡壳/答错表现：回答跑偏或坦诚不知道 / 生成失败代码，便于测提示与低档评级"
+              >
+                错误 / 不知道
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleAutopilotAnswer(true)}
+              disabled={
+                Boolean(autopilotBusy) ||
+                aiStatus === "transcribing" ||
+                aiStatus === "thinking"
+              }
+              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition"
+              title="AI 按所选档位生成候选人回复并直接发送给面试官"
+            >
+              {autopilotBusy === "answer_send" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Bot className="w-4 h-4" />
+              )}
+              AI 代答并发送
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAutopilotAnswer(false)}
+              disabled={Boolean(autopilotBusy)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-medium text-sm flex items-center gap-1.5 transition"
+              title="AI 生成回复后仅填入右下角输入框，可手动修改后再发"
+            >
+              {autopilotBusy === "answer_fill" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              填入输入框
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAutopilotCode(false)}
+              disabled={Boolean(autopilotBusy) || session.unlocked_part < 1}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-semibold text-sm flex items-center gap-1.5 transition"
+              title="调用 AI API 按所选档位生成当前 Part 代码并填入编辑器"
+            >
+              {autopilotBusy === "code_fill" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Code2 className="w-4 h-4" />
+              )}
+              AI 代写代码
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleAutopilotCode(true)}
+              disabled={
+                Boolean(autopilotBusy) ||
+                isSubmittingTests ||
+                session.unlocked_part < 1
+              }
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold text-sm flex items-center gap-1.5 transition"
+              title="一键：AI 按所选档位写代码 → 填入编辑器 → 自动运行样例测试并触发面试官点评"
+            >
+              {autopilotBusy === "code_run" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Rocket className="w-4 h-4" />
+              )}
+              代写 + 跑测试
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Voice Control Dock */}
       <footer className="min-h-[72px] py-2 shrink-0 border-t border-slate-800 bg-slate-900 px-4 flex flex-wrap items-center justify-between gap-4">

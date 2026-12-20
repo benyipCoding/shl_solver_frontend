@@ -46,6 +46,7 @@ export const DEFAULT_USER_FILTERS: UserFilters = {
   isActive: "all",
   isStaff: "all",
   isSuperuser: "all",
+  canUseKaratAutopilot: "all",
 };
 
 export const DEFAULT_WALLET_FILTERS: WalletFilters = {

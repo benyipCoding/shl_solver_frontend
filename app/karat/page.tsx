@@ -412,7 +412,7 @@ export default function KaratLobbyPage() {
                     />
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-600 dark:text-slate-300 font-medium">
-                    {options?.question_sets?.length ?? 36} 套双语题库
+                    {options?.question_sets?.length ?? 48} 套双语题库
                   </span>
                 </div>
 

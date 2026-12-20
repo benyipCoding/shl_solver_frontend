@@ -38,6 +38,7 @@ export interface AdminSessionUser {
   email: string;
   is_staff: boolean;
   is_superuser: boolean;
+  can_use_karat_autopilot?: boolean;
 }
 
 export interface AdminUserSummary {
@@ -48,6 +49,7 @@ export interface AdminUserSummary {
   is_active: boolean;
   is_staff: boolean;
   is_superuser: boolean;
+  can_use_karat_autopilot: boolean;
   total_token_count: number;
   free_credits: number;
   paid_credits: number;
@@ -119,6 +121,7 @@ export interface UserFilters {
   isActive: FilterBoolean;
   isStaff: FilterBoolean;
   isSuperuser: FilterBoolean;
+  canUseKaratAutopilot: FilterBoolean;
 }
 
 export interface WalletFilters {
@@ -150,6 +153,7 @@ export interface AdminUserUpdateRequest {
   is_active?: boolean | null;
   is_staff?: boolean | null;
   is_superuser?: boolean | null;
+  can_use_karat_autopilot?: boolean | null;
 }
 
 export interface AdminTableState<TItem, TFilters> {

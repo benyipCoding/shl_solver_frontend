@@ -81,7 +81,7 @@ export default function AdminToolbar({
   // The shared list keeps all filter fields; count only those used by this view.
   const relevantKeys =
     activeTab === "users"
-      ? ["isActive", "isStaff", "isSuperuser"]
+      ? ["isActive", "isStaff", "isSuperuser", "canUseKaratAutopilot"]
       : activeTab === "wallets"
         ? ["onlyWithWallet"]
         : activeTab === "creditLogs"
@@ -220,6 +220,22 @@ export default function AdminToolbar({
                   <option value="all">全部</option>
                   <option value="true">仅超级管理员</option>
                   <option value="false">排除超级管理员</option>
+                </select>
+              </Field>
+              <Field label="Karat 直通车权限">
+                <select
+                  className={controlClassName}
+                  value={usersFilters?.canUseKaratAutopilot}
+                  onChange={(event) =>
+                    onUsersFiltersChange?.({
+                      canUseKaratAutopilot: event.target
+                        .value as UserFilters["canUseKaratAutopilot"],
+                    })
+                  }
+                >
+                  <option value="all">全部</option>
+                  <option value="true">仅已授权直通车</option>
+                  <option value="false">未授权直通车</option>
                 </select>
               </Field>
             </>

@@ -92,6 +92,12 @@ export default function AdminTable(props: AdminTableProps) {
             <div className="flex flex-wrap gap-1.5">
               {badge(getActiveStatus(user.is_active))}
               {badge(getUserRole(user))}
+              {user.can_use_karat_autopilot &&
+                badge({
+                  label: "⚡ Karat 直通车",
+                  className:
+                    "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300",
+                })}
             </div>
           ),
         },

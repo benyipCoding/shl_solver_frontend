@@ -289,3 +289,15 @@ export interface KaratStateUpdateEvent {
   current_discussion_prompt?: string | null;
   unlocked_parts: PublicCodingPartView[];
 }
+
+export type KaratAutopilotQuality = "correct" | "partial" | "wrong";
+export type KaratAutopilotAction = "answer" | "code";
+
+export interface KaratAdminAutopilotResponse {
+  action: KaratAutopilotAction;
+  quality: KaratAutopilotQuality;
+  answer_text?: string | null;
+  code?: string | null;
+  explanation: string;
+  tokens_used: number;
+}
