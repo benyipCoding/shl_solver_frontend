@@ -22,6 +22,7 @@ export function useVoiceRecorder(options?: {
   const [isRecording, setIsRecording] = useState(false);
   const [micLevel, setMicLevel] = useState(0); // 0..100
   const [micError, setMicError] = useState<string | null>(null);
+  const [silenceRemainingMs, setSilenceRemainingMs] = useState<number | null>(null);
 
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -55,6 +56,7 @@ export function useVoiceRecorder(options?: {
       streamRef.current = null;
     }
     setMicLevel(0);
+    setSilenceRemainingMs(null);
   }, []);
 
   const stopRecording = useCallback((): Promise<RecordedAudioResult | null> => {
@@ -163,19 +165,35 @@ export function useVoiceRecorder(options?: {
 
         const cfg = optionsRef.current;
         const threshold = cfg?.silenceThreshold ?? 8;
-        const silenceMs = cfg?.silenceDurationMs ?? 1900;
+        const silenceMs = cfg?.silenceDurationMs ?? 3500;
+        const now = Date.now();
         if (level >= threshold) {
           loudFramesRef.current += 1;
-          lastLoudAtRef.current = Date.now();
+          lastLoudAtRef.current = now;
+          setSilenceRemainingMs((prev) => (prev === null ? prev : null));
         } else if (
           cfg?.autoStopOnSilence &&
           loudFramesRef.current >= 6 &&
-          Date.now() - lastLoudAtRef.current >= silenceMs &&
-          Date.now() - startTimeRef.current >= 900
+          now - startTimeRef.current >= 900
         ) {
-          autoStopTriggeredRef.current = true;
-          recorderRef.current.stop();
-          return;
+          const quietElapsed = now - lastLoudAtRef.current;
+          if (quietElapsed >= silenceMs) {
+            setSilenceRemainingMs(null);
+            autoStopTriggeredRef.current = true;
+            recorderRef.current.stop();
+            return;
+          }
+          // Show remaining countdown once user has paused for >= 900ms
+          if (quietElapsed >= 900) {
+            const rem = Math.max(0, silenceMs - quietElapsed);
+            // Round to 100ms buckets to avoid excessive React re-renders
+            const bucket = Math.ceil(rem / 100) * 100;
+            setSilenceRemainingMs((prev) => (prev === bucket ? prev : bucket));
+          } else {
+            setSilenceRemainingMs((prev) => (prev === null ? prev : null));
+          }
+        } else {
+          setSilenceRemainingMs((prev) => (prev === null ? prev : null));
         }
 
         rafRef.current = requestAnimationFrame(tick);
@@ -216,6 +234,7 @@ export function useVoiceRecorder(options?: {
     isRecording,
     micLevel,
     micError,
+    silenceRemainingMs,
     startRecording,
     stopRecording,
     cancelRecording,

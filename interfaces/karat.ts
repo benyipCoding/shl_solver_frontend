@@ -49,7 +49,7 @@ export interface KaratOptionsResponse {
   templates: KaratTemplateOption[];
   accents: { key: KaratAccent; label: string }[];
   speech_rates: { key: KaratSpeechRate; label: string }[];
-  models: { id: number; key: string; name: string; tag?: string }[];
+  models: { id: number; key: string; name: string; tag?: string; disabled?: boolean }[];
   defaults: {
     interviewer_model_key: string;
     evaluator_model_key: string;

@@ -31,6 +31,7 @@ import UserHeaderActions from "@/components/common/UserHeaderActions";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
 import { useFetch } from "@/context/FetchContext";
 import { useVoiceRecorder } from "@/components/karat/hooks/useVoiceRecorder";
+import { InfoTooltip, KaratTooltip } from "@/components/karat/KaratTooltip";
 import {
   KaratAccent,
   KaratDomain,
@@ -63,29 +64,34 @@ function LobbyMicBars({ level, active }: { level: number; active: boolean }) {
   const thresholds = [6, 16, 28, 44, 62, 78];
   const weights = [0.45, 0.7, 0.95, 1.0, 0.75, 0.5];
   return (
-    <div
-      className="flex items-end gap-1 h-5 px-1"
-      title="麦克风实时音量"
-      aria-label="麦克风实时音量"
+    <KaratTooltip
+      content={active ? "麦克风实时拾音音量" : "点击左侧按钮测试麦克风拾音"}
+      placement="top"
+      className="inline-flex"
     >
-      {thresholds.map((th, idx) => {
-        const lit = active && level >= th;
-        const heightPct = lit
-          ? Math.max(32, Math.min(100, Math.round(level * weights[idx] * 1.35)))
-          : 22;
-        return (
-          <span
-            key={idx}
-            className={`w-1 rounded-full transition-all duration-75 ${
-              lit
-                ? "bg-emerald-500 dark:bg-emerald-400"
-                : "bg-slate-300 dark:bg-slate-700"
-            }`}
-            style={{ height: `${heightPct}%` }}
-          />
-        );
-      })}
-    </div>
+      <div
+        className="flex items-end gap-1 h-5 px-1"
+        aria-label="麦克风实时音量"
+      >
+        {thresholds.map((th, idx) => {
+          const lit = active && level >= th;
+          const heightPct = lit
+            ? Math.max(32, Math.min(100, Math.round(level * weights[idx] * 1.35)))
+            : 22;
+          return (
+            <span
+              key={idx}
+              className={`w-1 rounded-full transition-all duration-75 ${
+                lit
+                  ? "bg-emerald-500 dark:bg-emerald-400"
+                  : "bg-slate-300 dark:bg-slate-700"
+              }`}
+              style={{ height: `${heightPct}%` }}
+            />
+          );
+        })}
+      </div>
+    </KaratTooltip>
   );
 }
 
@@ -128,10 +134,19 @@ export default function KaratLobbyPage() {
       if (optRes.ok) {
         const optData: KaratOptionsResponse = await optRes.json();
         setOptions(optData);
-        setInterviewerModel(
-          (cur) => cur || optData.defaults.interviewer_model_key
+        const enabledKeys = new Set(
+          (optData.models || []).filter((m) => !m.disabled).map((m) => m.key)
         );
-        setEvaluatorModel((cur) => cur || optData.defaults.evaluator_model_key);
+        setInterviewerModel((cur) =>
+          cur && enabledKeys.has(cur)
+            ? cur
+            : optData.defaults.interviewer_model_key
+        );
+        setEvaluatorModel((cur) =>
+          cur && enabledKeys.has(cur)
+            ? cur
+            : optData.defaults.evaluator_model_key
+        );
       }
       if (histRes.ok) {
         const histData: KaratHistoryItem[] = await histRes.json();
@@ -304,47 +319,67 @@ export default function KaratLobbyPage() {
       <header className="h-14 shrink-0 backdrop-blur-md bg-white/90 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800 z-30">
         <div className="w-full max-w-[1680px] mx-auto px-5 xl:px-8 h-full flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/"
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
-              title="返回首页"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
+            <KaratTooltip content="返回首页" placement="bottom" delayMs={80}>
+              <Link
+                href="/"
+                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                aria-label="返回首页"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </Link>
+            </KaratTooltip>
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="p-1.5 rounded-lg bg-emerald-600 text-white shadow-sm shrink-0">
                 <Headphones className="w-4 h-4" />
               </div>
               <h1 className="text-base font-bold tracking-tight shrink-0">
-                Karat AI 模拟面试工作台
+                Karat AI 模拟面试
               </h1>
-              <span className="hidden xl:inline-block text-sm text-slate-400 dark:text-slate-500 truncate">
-                · 中/英双语语音面试官 · 递进式编码与 SQL 沙箱 · Karat 四档评级与私教复盘
-              </span>
+              <InfoTooltip
+                placement="bottom"
+                title="Karat 模拟面试工作台"
+                content="全流程复刻真实 Karat 技术面试：中/英双语语音面试官、Docker 隔离沙箱三阶段递进编码与 SQL 实战，考后按 Karat 官方四档标准评级并提供深度复盘与 AI 一对一私教辅导。"
+              />
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             {options?.sandbox_health && (
-              <div
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border ${
-                  options.sandbox_health.ok
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                    : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
-                }`}
+              <KaratTooltip
+                placement="bottom"
                 title={
                   options.sandbox_health.ok
-                    ? `Installed: ${options.sandbox_health.installed_runtimes.join(", ")}`
-                    : options.sandbox_health.error
+                    ? "代码执行沙箱运行正常"
+                    : "代码沙箱未连接"
+                }
+                content={
+                  options.sandbox_health.ok
+                    ? "支持在隔离容器内实时运行样例与隐藏测试用例。"
+                    : options.sandbox_health.error || "请检查沙箱容器服务状态"
+                }
+                meta={
+                  options.sandbox_health.ok
+                    ? `已就绪环境：${options.sandbox_health.installed_runtimes.join(" · ")}`
+                    : undefined
                 }
               >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    options.sandbox_health.ok ? "bg-emerald-500" : "bg-amber-500"
+                <div
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border cursor-default ${
+                    options.sandbox_health.ok
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                      : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
                   }`}
-                />
-                {options.sandbox_health.ok ? "代码沙箱在线" : "沙箱未启动"}
-              </div>
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      options.sandbox_health.ok
+                        ? "bg-emerald-500"
+                        : "bg-amber-500"
+                    }`}
+                  />
+                  {options.sandbox_health.ok ? "代码沙箱在线" : "沙箱未启动"}
+                </div>
+              </KaratTooltip>
             )}
             <ThemeToggle />
             <UserHeaderActions />
@@ -353,7 +388,7 @@ export default function KaratLobbyPage() {
       </header>
 
       {/* Main Desktop Cockpit: Top-aligned, equal bottom silhouette */}
-      <main className="flex-1 w-full max-w-[1680px] mx-auto px-5 xl:px-8 py-3.5">
+      <main className="flex-1 w-full max-w-[1680px] mx-auto px-5 xl:px-8 py-4">
         {loading ? (
           <div className="py-24 flex items-center justify-center gap-3 text-slate-500 text-base">
             <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
@@ -361,17 +396,23 @@ export default function KaratLobbyPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-stretch">
-            {/* LEFT (8 cols): Top-Aligned Tightly-Fitted Bento Cards + Equal-Width Launch Card */}
-            <div className="lg:col-span-8 flex flex-col gap-3">
-              {/* CARD 1: 6 Engineering Tracks (3 x 2 Grid) */}
-              <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-indigo-500" />
-                    1. 岗位方向 / Role Archetype（6 大 IT 工程领域）
-                  </h2>
-                  <span className="text-sm text-slate-500 dark:text-slate-400">
-                    内置 {options?.question_sets?.length ?? 14} 套双语真题 · 点击切换
+            {/* LEFT (8 cols): Clean Minimalist Bento Cards + Equal-Width Launch Card */}
+            <div className="lg:col-span-8 flex flex-col gap-3.5">
+              {/* CARD 1: 6 Engineering Tracks (Single-Row Crisp Cards + Hover Tooltips) */}
+              <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      1. 岗位方向
+                    </h2>
+                    <InfoTooltip
+                      title="6 大 Karat 工程方向（Role Archetype）"
+                      content="按 Karat 官方岗位模型划分，悬停任意方向卡片可查看考察重点与支持语言，点击即可切换对应双语题库与默认编程语言。"
+                    />
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-600 dark:text-slate-300 font-medium">
+                    {options?.question_sets?.length ?? 36} 套双语题库
                   </span>
                 </div>
 
@@ -379,140 +420,177 @@ export default function KaratLobbyPage() {
                   {(options?.domains || []).map((d) => {
                     const active = domain === d.key;
                     return (
-                      <button
+                      <KaratTooltip
                         key={d.key}
-                        onClick={() => handleDomainSelect(d.key)}
-                        className={`text-left px-3.5 py-2.5 rounded-xl border transition flex flex-col gap-1 ${
-                          active
-                            ? "border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40 ring-1 ring-indigo-500 shadow-sm"
-                            : "border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 hover:border-indigo-400/60 hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                        }`}
+                        title={d.label}
+                        content={d.subtitle}
+                        meta={`支持语言：${d.languages.map((l) => l.toUpperCase()).join(" / ")}`}
+                        delayMs={150}
+                        className="flex"
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <button
+                          onClick={() => handleDomainSelect(d.key)}
+                          className={`w-full text-left px-3.5 py-3 rounded-xl border transition flex items-center justify-between gap-2 ${
+                            active
+                              ? "border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40 ring-1 ring-indigo-500 shadow-sm"
+                              : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 hover:border-indigo-400/60 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                          }`}
+                        >
                           <div className="flex items-center gap-2 font-semibold text-sm min-w-0">
                             {renderTrackIcon(d.key)}
                             <span className="truncate">{d.label}</span>
                           </div>
                           <span
-                            className={`text-sm font-mono uppercase shrink-0 ${
+                            className={`px-2 py-0.5 rounded-md text-sm font-mono uppercase shrink-0 ${
                               active
-                                ? "text-indigo-600 dark:text-indigo-300 font-semibold"
-                                : "text-slate-400 dark:text-slate-500"
+                                ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-semibold"
+                                : "bg-slate-200/60 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
                             }`}
                           >
                             {d.default_language}
                           </span>
-                        </div>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 leading-snug line-clamp-2">
-                          {d.subtitle}
-                        </p>
-                      </button>
+                        </button>
+                      </KaratTooltip>
                     );
                   })}
                 </div>
               </section>
 
               {/* CARD 2: Interview Language + Immersion Mode Side-by-Side */}
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 shadow-sm space-y-2">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                    2. 模拟考语言（平滑进阶）
-                  </h2>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 shadow-sm space-y-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      2. 模拟考语言
+                    </h2>
+                    <InfoTooltip
+                      title="语言平滑进阶"
+                      content="初次接触 Karat 建议先选全中文快速走通流程与编码节奏，熟练后再切换全英文对标真实海外考场。"
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      onClick={() => setInterviewLanguage("zh")}
-                      className={`text-left px-3.5 py-2.5 rounded-xl border transition space-y-1 ${
-                        interviewLanguage === "zh"
-                          ? "border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500"
-                          : "border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 hover:border-emerald-400/50"
-                      }`}
+                    <KaratTooltip
+                      title="全中文模拟（新手推荐）"
+                      content="全程中文语音问答与中文题干，帮你零门槛熟悉 Karat 流程与三阶段编码节奏；考后复盘自动附赠英文高分对照表达。"
+                      delayMs={140}
+                      className="flex"
                     >
-                      <div className="flex items-center justify-between gap-1 font-semibold text-sm">
-                        <span>全中文模拟</span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-sm shrink-0">
-                          新手推荐
+                      <button
+                        onClick={() => setInterviewLanguage("zh")}
+                        className={`w-full text-left px-3.5 py-3 rounded-xl border transition flex items-center justify-between gap-2 ${
+                          interviewLanguage === "zh"
+                            ? "border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-1 ring-emerald-500"
+                            : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 hover:border-emerald-400/50"
+                        }`}
+                      >
+                        <span className="font-semibold text-sm truncate">
+                          全中文模拟
                         </span>
-                      </div>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 leading-snug">
-                        中文语音与题干先熟流程，考后附赠英文对照
-                      </p>
-                    </button>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-sm font-medium shrink-0">
+                          推荐
+                        </span>
+                      </button>
+                    </KaratTooltip>
 
-                    <button
-                      onClick={() => setInterviewLanguage("en")}
-                      className={`text-left px-3.5 py-2.5 rounded-xl border transition space-y-1 ${
-                        interviewLanguage === "en"
-                          ? "border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-1 ring-indigo-500"
-                          : "border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 hover:border-indigo-400/50"
-                      }`}
+                    <KaratTooltip
+                      title="全英文模拟（真实实战）"
+                      content="全英文口语问答与英文长题干，1:1 对标海外真实 Karat 考场，同步评估英文表达流畅度与审题准确度。"
+                      delayMs={140}
+                      className="flex"
                     >
-                      <div className="flex items-center justify-between gap-1 font-semibold text-sm">
-                        <span>全英文模拟</span>
-                        <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-sm shrink-0">
-                          真实实战
+                      <button
+                        onClick={() => setInterviewLanguage("en")}
+                        className={`w-full text-left px-3.5 py-3 rounded-xl border transition flex items-center justify-between gap-2 ${
+                          interviewLanguage === "en"
+                            ? "border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-1 ring-indigo-500"
+                            : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 hover:border-indigo-400/50"
+                        }`}
+                      >
+                        <span className="font-semibold text-sm truncate">
+                          全英文模拟
                         </span>
-                      </div>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 leading-snug">
-                        全英文口语问答与长题干，对标海外真考
-                      </p>
-                    </button>
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-sm font-medium shrink-0">
+                          实战
+                        </span>
+                      </button>
+                    </KaratTooltip>
                   </div>
                 </section>
 
-                <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 shadow-sm space-y-2">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                    3. 沉浸梯度（字幕与术语辅助）
-                  </h2>
+                <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 shadow-sm space-y-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      3. 沉浸梯度
+                    </h2>
+                    <InfoTooltip
+                      title="字幕与辅助开关"
+                      content="控制考场内是否显示面试官实时语音字幕与技术术语速查，按当前备考阶段自由切换。"
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      onClick={() => setMode("practice")}
-                      className={`text-left px-3.5 py-2.5 rounded-xl border transition space-y-1 ${
-                        mode === "practice"
-                          ? "border-sky-500 bg-sky-50/70 dark:bg-sky-950/40 ring-1 ring-sky-500"
-                          : "border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 hover:border-sky-400/50"
-                      }`}
+                    <KaratTooltip
+                      title="备考训练（带字幕）"
+                      content="开启面试官实时对话字幕与术语速查，适合前期打磨审题理解、口语回答结构与解题节奏。"
+                      delayMs={140}
+                      className="flex"
                     >
-                      <div className="flex items-center justify-between gap-1 font-semibold text-sm">
-                        <span>备考训练模式</span>
-                        <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300 text-sm shrink-0">
+                      <button
+                        onClick={() => setMode("practice")}
+                        className={`w-full text-left px-3.5 py-3 rounded-xl border transition flex items-center justify-between gap-2 ${
+                          mode === "practice"
+                            ? "border-sky-500 bg-sky-50/70 dark:bg-sky-950/40 ring-1 ring-sky-500"
+                            : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 hover:border-sky-400/50"
+                        }`}
+                      >
+                        <span className="font-semibold text-sm truncate">
+                          备考训练
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-300 text-sm font-medium shrink-0">
                           带字幕
                         </span>
-                      </div>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 leading-snug">
-                        实时对话字幕 + 术语速查，练熟审题与节奏
-                      </p>
-                    </button>
+                      </button>
+                    </KaratTooltip>
 
-                    <button
-                      onClick={() => setMode("exam")}
-                      className={`text-left px-3.5 py-2.5 rounded-xl border transition space-y-1 ${
-                        mode === "exam"
-                          ? "border-rose-500 bg-rose-50/70 dark:bg-rose-950/40 ring-1 ring-rose-500"
-                          : "border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 hover:border-rose-400/50"
-                      }`}
+                    <KaratTooltip
+                      title="全真模拟（无字幕）"
+                      content="隐藏实时字幕与术语提示，纯听力高压还原真实 Karat 远程语音面试环境。"
+                      delayMs={140}
+                      className="flex"
                     >
-                      <div className="flex items-center justify-between gap-1 font-semibold text-sm">
-                        <span>全真模拟模式</span>
-                        <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-300 text-sm shrink-0">
+                      <button
+                        onClick={() => setMode("exam")}
+                        className={`w-full text-left px-3.5 py-3 rounded-xl border transition flex items-center justify-between gap-2 ${
+                          mode === "exam"
+                            ? "border-rose-500 bg-rose-50/70 dark:bg-rose-950/40 ring-1 ring-rose-500"
+                            : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 hover:border-rose-400/50"
+                        }`}
+                      >
+                        <span className="font-semibold text-sm truncate">
+                          全真模拟
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-300 text-sm font-medium shrink-0">
                           无字幕
                         </span>
-                      </div>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 leading-snug">
-                        隐藏字幕与术语提示，纯听力高压还原考场
-                      </p>
-                    </button>
+                      </button>
+                    </KaratTooltip>
                   </div>
                 </section>
               </div>
 
               {/* CARD 3: Exam Parameters & Question Set (Balanced 2 rows x 3 cols) */}
-              <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-2.5">
-                <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                  4. 考场参数、面试官语音与套题选择
-                </h2>
+              <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-3">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                    4. 考场参数
+                  </h2>
+                  <InfoTooltip
+                    title="考场参数与语音配置"
+                    content="自定义目标职级、时长模板、编程语言、面试官语音与指定套题；套题保持默认将优先为你匹配未刷过的新题。"
+                  />
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <span className="text-sm text-slate-500 dark:text-slate-400 block">
+                  <div className="space-y-1.5">
+                    <span className="text-sm text-slate-600 dark:text-slate-300 font-medium block">
                       目标职级
                     </span>
                     <select
@@ -528,10 +606,18 @@ export default function KaratLobbyPage() {
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-sm text-slate-500 dark:text-slate-400 block">
-                      考场时长模板
-                    </span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1">
+                      <span className="text-sm text-slate-600 dark:text-slate-300 font-medium">
+                        时长模板
+                      </span>
+                      {currentTemplateOption && (
+                        <InfoTooltip
+                          title={currentTemplateOption.label}
+                          content={currentTemplateOption.description}
+                        />
+                      )}
+                    </div>
                     <select
                       value={templateType}
                       onChange={(e) =>
@@ -547,8 +633,8 @@ export default function KaratLobbyPage() {
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-sm text-slate-500 dark:text-slate-400 block">
+                  <div className="space-y-1.5">
+                    <span className="text-sm text-slate-600 dark:text-slate-300 font-medium block">
                       编程语言
                     </span>
                     <select
@@ -571,9 +657,9 @@ export default function KaratLobbyPage() {
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-sm text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                      <Globe className="w-3.5 h-3.5" />
+                  <div className="space-y-1.5">
+                    <span className="text-sm text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1">
+                      <Globe className="w-3.5 h-3.5 text-slate-400" />
                       {interviewLanguage === "zh" ? "面试官音色" : "面试官口音"}
                     </span>
                     <select
@@ -598,8 +684,8 @@ export default function KaratLobbyPage() {
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-sm text-slate-500 dark:text-slate-400 block">
+                  <div className="space-y-1.5">
+                    <span className="text-sm text-slate-600 dark:text-slate-300 font-medium block">
                       语音语速
                     </span>
                     <select
@@ -617,10 +703,15 @@ export default function KaratLobbyPage() {
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-sm text-slate-500 dark:text-slate-400 block">
-                      套题选择（当前方向 {filteredQuestionSets.length} 套）
-                    </span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm text-slate-600 dark:text-slate-300 font-medium">
+                        套题选择
+                      </span>
+                      <span className="text-sm text-indigo-600 dark:text-indigo-400 font-medium">
+                        {filteredQuestionSets.length} 套可选
+                      </span>
+                    </div>
                     <select
                       value={questionSetId}
                       onChange={(e) =>
@@ -646,14 +737,15 @@ export default function KaratLobbyPage() {
 
               {/* CARD 4: Custom AI Question Generator & Model Channels */}
               <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                    <Wand2 className="w-4 h-4 text-violet-500" />
-                    5. AI 定制新题 & 模型通道
+                <div className="flex items-center gap-2">
+                  <Wand2 className="w-4 h-4 text-violet-500 shrink-0" />
+                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                    5. AI 定制新题 & 模型
                   </h2>
-                  <span className="text-sm text-slate-500 dark:text-slate-400">
-                    生成新题后自动在 Docker 沙箱跑通参考解与测试用例
-                  </span>
+                  <InfoTooltip
+                    title="AI 定制出题与沙箱自检"
+                    content="输入想专项练习的考点主题后，AI 会即时生成全新的 Karat 三阶段真题，并自动在 Docker 沙箱内跑通参考解与全部测试用例，验证通过后自动加入题库。"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
@@ -662,55 +754,77 @@ export default function KaratLobbyPage() {
                       type="text"
                       value={focusTopic}
                       onChange={(e) => setFocusTopic(e.target.value)}
-                      placeholder="可选考点主题，如：Distributed Cache / SQL Funnel / RAG"
+                      placeholder="输入考点主题（可选），如 Distributed Cache / SQL Funnel"
                       className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
                     />
-                    <button
-                      onClick={handleGenerateFreshQuestionSet}
-                      disabled={generatingSet}
-                      className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0 transition"
+                    <KaratTooltip
+                      title="生成并沙箱自检新题"
+                      content="基于当前所选岗位方向与职级生成新题，耗时约 20–40 秒。"
+                      delayMs={180}
                     >
-                      {generatingSet ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Wand2 className="w-4 h-4" />
-                      )}
-                      AI 生成新题
-                    </button>
+                      <button
+                        onClick={handleGenerateFreshQuestionSet}
+                        disabled={generatingSet}
+                        className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0 transition"
+                      >
+                        {generatingSet ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Wand2 className="w-4 h-4" />
+                        )}
+                        AI 生成新题
+                      </button>
+                    </KaratTooltip>
                   </div>
 
                   <div className="xl:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1 shrink-0">
                         <Cpu className="w-4 h-4 text-indigo-500" />
                         面试官
                       </span>
+                      <InfoTooltip
+                        title="实时面试官模型"
+                        content="负责考场内实时语音问答与编码启发引导，推荐使用低延迟模型以保证流畅对话。"
+                      />
                       <select
                         value={interviewerModel}
                         onChange={(e) => setInterviewerModel(e.target.value)}
                         className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-sm"
                       >
                         {(options?.models || []).map((m) => (
-                          <option key={m.key} value={m.key}>
-                            {m.name}
+                          <option
+                            key={m.key}
+                            value={m.key}
+                            disabled={Boolean(m.disabled)}
+                          >
+                            {m.disabled ? `${m.name}（内测暂未开放）` : m.name}
                           </option>
                         ))}
                       </select>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1 shrink-0">
                         <Award className="w-4 h-4 text-violet-500" />
                         评级/私教
                       </span>
+                      <InfoTooltip
+                        title="评级与复盘私教模型"
+                        content="负责考后 Karat 四档评级、代码复杂度与隐藏用例剖析、深度复盘报告以及一对一私教辅导，推荐使用强推理模型。"
+                      />
                       <select
                         value={evaluatorModel}
                         onChange={(e) => setEvaluatorModel(e.target.value)}
                         className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-sm"
                       >
                         {(options?.models || []).map((m) => (
-                          <option key={m.key} value={m.key}>
-                            {m.name}
+                          <option
+                            key={m.key}
+                            value={m.key}
+                            disabled={Boolean(m.disabled)}
+                          >
+                            {m.disabled ? `${m.name}（内测暂未开放）` : m.name}
                           </option>
                         ))}
                       </select>
@@ -722,10 +836,16 @@ export default function KaratLobbyPage() {
               {/* CARD 5: Equal-Width Pre-Exam Mic Check, Summary & Launch CTA */}
               <section className="rounded-2xl bg-white dark:bg-slate-900 border border-indigo-500/30 dark:border-indigo-500/30 px-4 py-3.5 xl:px-5 shadow-sm space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                    <Mic className="w-4 h-4 text-emerald-500" />
-                    6. 考前设备自检 & 启动考场
-                  </h2>
+                  <div className="flex items-center gap-2">
+                    <Mic className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      6. 启动考场
+                    </h2>
+                    <InfoTooltip
+                      title="考前设备与语音说明"
+                      content="开考前建议点击「测麦克风」确认拾音正常；进入考场后默认开启「自动静音停」收音，平时闭麦不录键盘声，按 Alt+M 或点击说话按钮即可自然交流。"
+                    />
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300">
                     <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold">
@@ -735,12 +855,13 @@ export default function KaratLobbyPage() {
                       {level} · {language}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">
-                      {interviewLanguage === "zh" ? "全中文模拟" : "全英文模拟"} ·{" "}
-                      {mode === "practice" ? "带字幕训练" : "无字幕全真"}
+                      {interviewLanguage === "zh" ? "全中文" : "全英文"} ·{" "}
+                      {mode === "practice" ? "带字幕" : "无字幕"}
                     </span>
                     {currentTemplateOption && (
                       <span className="px-2.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold">
-                        {Math.round(currentTemplateOption.duration_seconds / 60)} 分钟
+                        {Math.round(currentTemplateOption.duration_seconds / 60)}{" "}
+                        分钟
                       </span>
                     )}
                   </div>
@@ -749,40 +870,51 @@ export default function KaratLobbyPage() {
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   {/* Left: Compact Mic Check + Equalizer */}
                   <div className="flex items-center gap-3">
-                    <button
-                      onClick={() =>
-                        micTester.isRecording
-                          ? micTester.cancelRecording()
-                          : micTester.startRecording()
+                    <KaratTooltip
+                      title={
+                        micTester.isRecording ? "正在检测麦克风" : "考前拾音自检"
                       }
-                      className={`px-3.5 py-2.5 rounded-xl border text-sm font-semibold flex items-center gap-2 transition ${
+                      content={
                         micTester.isRecording
-                          ? "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
-                      }`}
+                          ? "对着麦克风正常说话，右侧绿色音量条跳动即表示拾音正常，点击可结束检测。"
+                          : "开考前建议测试一次麦克风权限与拾音状态，避免进入考场后无声音。"
+                      }
+                      delayMs={140}
                     >
-                      <Mic
-                        className={`w-4 h-4 ${
+                      <button
+                        onClick={() =>
                           micTester.isRecording
-                            ? "text-emerald-500 animate-pulse"
-                            : ""
+                            ? micTester.cancelRecording()
+                            : micTester.startRecording()
+                        }
+                        className={`px-3.5 py-2.5 rounded-xl border text-sm font-semibold flex items-center gap-2 transition ${
+                          micTester.isRecording
+                            ? "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
                         }`}
-                      />
-                      {micTester.isRecording ? "停止麦克风检测" : "考前测麦克风"}
-                    </button>
+                      >
+                        <Mic
+                          className={`w-4 h-4 ${
+                            micTester.isRecording
+                              ? "text-emerald-500 animate-pulse"
+                              : ""
+                          }`}
+                        />
+                        {micTester.isRecording ? "停止检测" : "测麦克风"}
+                      </button>
+                    </KaratTooltip>
                     <LobbyMicBars
                       level={micTester.micLevel}
                       active={micTester.isRecording}
                     />
-                    {micTester.micError ? (
+                    {micTester.micError && (
                       <span className="text-sm text-rose-500 max-w-xs truncate">
                         {micTester.micError}
                       </span>
-                    ) : (
-                      <span className="hidden sm:inline text-sm text-slate-500 dark:text-slate-400">
-                        {micTester.isRecording
-                          ? "对着麦克风说话，音量条跳动即正常"
-                          : "开考前建议测一下拾音"}
+                    )}
+                    {!micTester.micError && micTester.isRecording && (
+                      <span className="text-sm text-emerald-600 dark:text-emerald-400 font-medium">
+                        拾音检测中…
                       </span>
                     )}
                   </div>
@@ -799,8 +931,8 @@ export default function KaratLobbyPage() {
                       <ArrowRight className="w-4 h-4" />
                     )}
                     {interviewLanguage === "zh"
-                      ? "开始全中文 Karat 流程模拟"
-                      : "开始全英文 Karat 模拟考试"}
+                      ? "开始全中文模拟"
+                      : "开始全英文模拟"}
                   </button>
                 </div>
               </section>
@@ -808,267 +940,325 @@ export default function KaratLobbyPage() {
 
             {/* RIGHT (4 cols): Matches Left Column Top & Bottom Edges Exactly on Desktop */}
             <aside className="lg:col-span-4 relative min-h-[540px] lg:min-h-0">
-              <div className="lg:absolute lg:inset-0 flex flex-col gap-3">
+              <div className="lg:absolute lg:inset-0 flex flex-col gap-3.5">
                 {/* Top Card: History & Growth Stats (takes remaining height, scrolls internally) */}
-              <div className="flex-1 min-h-[240px] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                    <History className="w-4 h-4 text-indigo-500" />
-                    模拟考记录 & 成长曲线
-                  </h2>
-                  <span className="text-sm text-slate-500 dark:text-slate-400">
-                    共 {history.length} 场
-                  </span>
-                </div>
+                <div className="flex-1 min-h-[240px] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
+                    <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                      <History className="w-4 h-4 text-indigo-500" />
+                      模拟考记录
+                    </h2>
+                    <span className="text-sm text-slate-500 dark:text-slate-400">
+                      共 {history.length} 场
+                    </span>
+                  </div>
 
-                <div className="flex-1 min-h-0 flex flex-col p-4 gap-3">
-                  {/* Growth Summary Strip */}
-                  {growthStats && (
-                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-2.5 text-center shrink-0">
-                      <div>
-                        <div className="text-sm text-slate-500">已完成</div>
-                        <div className="text-base font-extrabold text-slate-900 dark:text-white">
-                          {growthStats.count} 场
+                  <div className="flex-1 min-h-0 flex flex-col p-4 gap-3">
+                    {/* Growth Summary Strip */}
+                    {growthStats && (
+                      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-2.5 text-center shrink-0">
+                        <div>
+                          <div className="text-sm text-slate-500">已完成</div>
+                          <div className="text-base font-extrabold text-slate-900 dark:text-white">
+                            {growthStats.count} 场
+                          </div>
                         </div>
-                      </div>
-                      <div>
-                        <div className="text-sm text-slate-500">最高分</div>
-                        <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
-                          {growthStats.best}
+                        <div>
+                          <div className="text-sm text-slate-500">最高分</div>
+                          <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                            {growthStats.best}
+                          </div>
                         </div>
-                      </div>
-                      <div>
-                        <div className="text-sm text-slate-500">较上场</div>
-                        <div
-                          className={`text-base font-extrabold ${
-                            growthStats.delta === null
-                              ? "text-slate-400"
-                              : growthStats.delta >= 0
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-rose-500"
-                          }`}
-                        >
-                          {growthStats.delta === null
-                            ? "首场"
-                            : `${growthStats.delta >= 0 ? "+" : ""}${growthStats.delta}`}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Scrollable History List */}
-                  {history.length === 0 ? (
-                    <div className="flex-1 flex flex-col items-center justify-center text-center px-6 space-y-2 text-slate-400">
-                      <ShieldCheck className="w-9 h-9 opacity-45" />
-                      <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                        还没有模拟考记录
-                      </p>
-                      <p className="text-sm leading-relaxed">
-                        选好方向后点击右下角开考，考后自动生成深度复盘与 AI 私教辅导。
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
-                      {history.map((item) => {
-                        const isDone = item.phase === "COMPLETED";
-                        const isActive =
-                          item.phase !== "COMPLETED" &&
-                          item.phase !== "ABANDONED" &&
-                          item.phase !== "EVALUATING";
-                        return (
+                        <div>
+                          <div className="text-sm text-slate-500">较上场</div>
                           <div
-                            key={item.session_uid}
-                            className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 hover:border-indigo-400/50 transition"
+                            className={`text-base font-extrabold ${
+                              growthStats.delta === null
+                                ? "text-slate-400"
+                                : growthStats.delta >= 0
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-500"
+                            }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="font-semibold text-sm truncate">
-                                  {item.question_title}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-sm text-slate-500">
-                                  <span className="uppercase font-medium text-indigo-600 dark:text-indigo-400">
-                                    {item.domain}
-                                  </span>
-                                  <span>·</span>
-                                  <span className="uppercase">{item.level}</span>
-                                  <span>·</span>
-                                  <span>{item.language.toUpperCase()}</span>
-                                  <span
-                                    className={`px-1.5 rounded font-medium ${
-                                      item.interview_language === "zh"
-                                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                        : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
-                                    }`}
-                                  >
-                                    {item.interview_language === "zh"
-                                      ? "中文"
-                                      : "EN"}
-                                  </span>
-                                  {item.parent_session_uid && (
-                                    <span className="px-1.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300">
-                                      Redo
+                            {growthStats.delta === null
+                              ? "首场"
+                              : `${growthStats.delta >= 0 ? "+" : ""}${growthStats.delta}`}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Scrollable History List */}
+                    {history.length === 0 ? (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center px-6 space-y-2 text-slate-400">
+                        <ShieldCheck className="w-9 h-9 opacity-45" />
+                        <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                          暂无模拟考记录
+                        </p>
+                        <p className="text-sm text-slate-400">
+                          完成左侧配置后即可开考
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+                        {history.map((item) => {
+                          const isDone = item.phase === "COMPLETED";
+                          const isActive =
+                            item.phase !== "COMPLETED" &&
+                            item.phase !== "ABANDONED" &&
+                            item.phase !== "EVALUATING";
+                          return (
+                            <div
+                              key={item.session_uid}
+                              className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 hover:border-indigo-400/50 transition"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-sm truncate">
+                                    {item.question_title}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1 text-sm text-slate-500">
+                                    <span className="uppercase font-medium text-indigo-600 dark:text-indigo-400">
+                                      {item.domain}
                                     </span>
+                                    <span>·</span>
+                                    <span className="uppercase">
+                                      {item.level}
+                                    </span>
+                                    <span>·</span>
+                                    <span>{item.language.toUpperCase()}</span>
+                                    <span
+                                      className={`px-1.5 rounded font-medium ${
+                                        item.interview_language === "zh"
+                                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                          : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                                      }`}
+                                    >
+                                      {item.interview_language === "zh"
+                                        ? "中文"
+                                        : "EN"}
+                                    </span>
+                                    {item.parent_session_uid && (
+                                      <span className="px-1.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300">
+                                        Redo
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {item.karat_recommendation ? (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-sm font-semibold border shrink-0 ${recommendationBadgeStyle(
+                                      item.karat_recommendation
+                                    )}`}
+                                  >
+                                    {item.karat_recommendation}
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-sm bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
+                                    {item.phase}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80 text-sm">
+                                <div className="flex items-center gap-3 text-slate-500">
+                                  {item.overall_score != null && (
+                                    <span className="flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                                      <Award className="w-3.5 h-3.5 text-amber-500" />
+                                      {item.overall_score} 分
+                                    </span>
+                                  )}
+                                  <span className="flex items-center gap-1">
+                                    <Clock className="w-3.5 h-3.5" />
+                                    Hint ×{item.hint_count}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  {isActive && (
+                                    <Link
+                                      href={`/karat/session/${item.session_uid}`}
+                                      className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
+                                    >
+                                      继续考试
+                                    </Link>
+                                  )}
+                                  {isDone && (
+                                    <>
+                                      <Link
+                                        href={`/karat/report/${item.session_uid}`}
+                                        className="px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 font-semibold"
+                                      >
+                                        深度复盘
+                                      </Link>
+                                      <button
+                                        onClick={() =>
+                                          handleCreateAndEnter(item.session_uid)
+                                        }
+                                        className="px-2.5 py-1 rounded-md bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-300 font-medium flex items-center gap-1"
+                                      >
+                                        <RefreshCw className="w-3.5 h-3.5" />
+                                        Redo
+                                      </button>
+                                    </>
                                   )}
                                 </div>
                               </div>
-
-                              {item.karat_recommendation ? (
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-sm font-semibold border shrink-0 ${recommendationBadgeStyle(
-                                    item.karat_recommendation
-                                  )}`}
-                                >
-                                  {item.karat_recommendation}
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-full text-sm bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
-                                  {item.phase}
-                                </span>
-                              )}
                             </div>
-
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80 text-sm">
-                              <div className="flex items-center gap-3 text-slate-500">
-                                {item.overall_score != null && (
-                                  <span className="flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
-                                    <Award className="w-3.5 h-3.5 text-amber-500" />
-                                    {item.overall_score} 分
-                                  </span>
-                                )}
-                                <span className="flex items-center gap-1">
-                                  <Clock className="w-3.5 h-3.5" />
-                                  Hint ×{item.hint_count}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5">
-                                {isActive && (
-                                  <Link
-                                    href={`/karat/session/${item.session_uid}`}
-                                    className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
-                                  >
-                                    继续考试
-                                  </Link>
-                                )}
-                                {isDone && (
-                                  <>
-                                    <Link
-                                      href={`/karat/report/${item.session_uid}`}
-                                      className="px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 font-semibold"
-                                    >
-                                      深度复盘
-                                    </Link>
-                                    <button
-                                      onClick={() =>
-                                        handleCreateAndEnter(item.session_uid)
-                                      }
-                                      className="px-2.5 py-1 rounded-md bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-300 font-medium flex items-center gap-1"
-                                    >
-                                      <RefreshCw className="w-3.5 h-3.5" />
-                                      Redo
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Bottom Card: Always-Visible Live Pacing Bar + 4-Tier Karat Rubric */}
-              <div className="shrink-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                    Karat 四档评级 & 本场流程节奏
-                  </h3>
-                  {currentTemplateOption && (
-                    <span className="text-sm font-mono text-indigo-600 dark:text-indigo-400">
-                      共 {Math.round(currentTemplateOption.duration_seconds / 60)} min
-                    </span>
-                  )}
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                {/* Live Template Pacing Bar */}
-                {currentTemplateOption && (
-                  <div className="space-y-1.5">
-                    <div className="flex h-2.5 w-full rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800 gap-0.5">
-                      {currentTemplateOption.has_discussion && (
-                        <div
-                          className="bg-violet-500 h-full"
-                          style={{
-                            width: `${Math.round(
-                              (currentTemplateOption.discussion_minutes /
-                                Math.max(
-                                  1,
-                                  Math.round(
-                                    currentTemplateOption.duration_seconds / 60
-                                  )
-                                )) *
-                                100
-                            )}%`,
-                          }}
-                          title="口语技术场景问答"
-                        />
-                      )}
-                      <div className="bg-emerald-500 h-full flex-1" title="Part 1–3 递进编程" />
-                      <div className="bg-sky-500 h-full w-[12%]" title="复杂度总结与复盘" />
+                {/* Bottom Card: Minimalist Live Pacing Bar + 4-Tier Karat Rubric with Tooltips */}
+                <div className="shrink-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                        Karat 评级 & 节奏
+                      </h3>
+                      <InfoTooltip
+                        title="Karat 官方四档评估标准"
+                        content="交卷后系统将结合隐藏用例通过率、代码复杂度、技术问答深度与口语表达综合打分，悬停下方各档位可查看具体判定口径。"
+                      />
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
-                      {currentTemplateOption.has_discussion ? (
-                        <span>
-                          问答 {currentTemplateOption.discussion_minutes}m
-                        </span>
-                      ) : (
-                        <span>纯编程直入</span>
-                      )}
-                      <span>
-                        编码 Part 1–3（{currentTemplateOption.coding_minutes}m）
+                    {currentTemplateOption && (
+                      <span className="text-sm font-mono text-indigo-600 dark:text-indigo-400 font-semibold">
+                        {Math.round(currentTemplateOption.duration_seconds / 60)}{" "}
+                        min
                       </span>
-                      <span>交卷 → 私教复盘</span>
-                    </div>
+                    )}
                   </div>
-                )}
 
-                {/* Compact 2x2 Official Tier Grid */}
-                <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2">
-                    <div className="font-bold text-emerald-700 dark:text-emerald-300">
-                      Fast Track
+                  {/* Live Template Pacing Bar */}
+                  {currentTemplateOption && (
+                    <div className="space-y-1.5">
+                      <div className="flex h-2.5 w-full rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800 gap-0.5">
+                        {currentTemplateOption.has_discussion && (
+                          <KaratTooltip
+                            title="口语技术场景问答"
+                            content={`约 ${currentTemplateOption.discussion_minutes} 分钟，围绕所选方向进行架构设计、原理剖析与工程排障追问。`}
+                            delayMs={100}
+                            className="h-full"
+                            style={{
+                              width: `${Math.round(
+                                (currentTemplateOption.discussion_minutes /
+                                  Math.max(
+                                    1,
+                                    Math.round(
+                                      currentTemplateOption.duration_seconds / 60
+                                    )
+                                  )) *
+                                  100
+                              )}%`,
+                            }}
+                          >
+                            <div className="w-full h-full bg-violet-500 cursor-help" />
+                          </KaratTooltip>
+                        )}
+                        <KaratTooltip
+                          title="Part 1–3 递进实操编码"
+                          content={`约 ${currentTemplateOption.coding_minutes} 分钟，通过样例测试后由面试官动态解锁下一阶段需求并追问复杂度。`}
+                          delayMs={100}
+                          className="h-full flex-1"
+                        >
+                          <div className="w-full h-full bg-emerald-500 cursor-help" />
+                        </KaratTooltip>
+                        <KaratTooltip
+                          title="交卷评级与 AI 私教复盘"
+                          content="自动运行全部隐藏用例，生成 Karat 四档报告、逐题改进话术与一对一私教对话。"
+                          delayMs={100}
+                          className="h-full w-[12%]"
+                        >
+                          <div className="w-full h-full bg-sky-500 cursor-help" />
+                        </KaratTooltip>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500 dark:text-slate-400">
+                        {currentTemplateOption.has_discussion ? (
+                          <span>
+                            问答 {currentTemplateOption.discussion_minutes}m
+                          </span>
+                        ) : (
+                          <span>纯编程直入</span>
+                        )}
+                        <span>
+                          编码 {currentTemplateOption.coding_minutes}m
+                        </span>
+                        <span>私教复盘</span>
+                      </div>
                     </div>
-                    <div className="text-slate-500 dark:text-slate-400">
-                      88–100 · 三问近全通
-                    </div>
+                  )}
+
+                  {/* Compact 2x2 Official Tier Grid (Hover for Detailed Rubric) */}
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    <KaratTooltip
+                      title="Fast Track（88–100 分）"
+                      content="三道递进编程题基本全通，时间与空间复杂度达到最优，技术问答深入清晰，可直接快速推进终面。"
+                      delayMs={120}
+                      className="flex"
+                    >
+                      <div className="w-full rounded-lg border border-emerald-500/25 bg-emerald-500/5 hover:bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 transition cursor-help">
+                        <span className="font-bold text-emerald-700 dark:text-emerald-300 truncate">
+                          Fast Track
+                        </span>
+                        <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                          88–100
+                        </span>
+                      </div>
+                    </KaratTooltip>
+
+                    <KaratTooltip
+                      title="Invite to Next Round（72–87 分）"
+                      content="前两道核心编程题稳定通过，代码规范且问答有条理，符合进入下一轮面试的录用标准。"
+                      delayMs={120}
+                      className="flex"
+                    >
+                      <div className="w-full rounded-lg border border-sky-500/25 bg-sky-500/5 hover:bg-sky-500/10 px-3 py-2 flex items-center justify-between gap-2 transition cursor-help">
+                        <span className="font-bold text-sky-700 dark:text-sky-300 truncate">
+                          Invite Next
+                        </span>
+                        <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                          72–87
+                        </span>
+                      </div>
+                    </KaratTooltip>
+
+                    <KaratTooltip
+                      title="Requires Further Review（55–71 分）"
+                      content="部分核心用例未通过、复杂度有待优化或表达不够完整，建议结合复盘报告针对性刷题后重考。"
+                      delayMs={120}
+                      className="flex"
+                    >
+                      <div className="w-full rounded-lg border border-amber-500/25 bg-amber-500/5 hover:bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2 transition cursor-help">
+                        <span className="font-bold text-amber-700 dark:text-amber-300 truncate">
+                          Further Review
+                        </span>
+                        <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                          55–71
+                        </span>
+                      </div>
+                    </KaratTooltip>
+
+                    <KaratTooltip
+                      title="Do Not Pursue（0–54 分）"
+                      content="基础数据结构、审题理解或关键边界处理存在明显偏差，建议先在备考训练模式下系统夯实。"
+                      delayMs={120}
+                      className="flex"
+                    >
+                      <div className="w-full rounded-lg border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 px-3 py-2 flex items-center justify-between gap-2 transition cursor-help">
+                        <span className="font-bold text-rose-700 dark:text-rose-300 truncate">
+                          Do Not Pursue
+                        </span>
+                        <span className="font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                          0–54
+                        </span>
+                      </div>
+                    </KaratTooltip>
                   </div>
-                  <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2">
-                    <div className="font-bold text-sky-700 dark:text-sky-300">
-                      Invite Next
-                    </div>
-                    <div className="text-slate-500 dark:text-slate-400">
-                      72–87 · 前两问稳过
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2">
-                    <div className="font-bold text-amber-700 dark:text-amber-300">
-                      Further Review
-                    </div>
-                    <div className="text-slate-500 dark:text-slate-400">
-                      55–71 · 建议复盘重考
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-3 py-2">
-                    <div className="font-bold text-rose-700 dark:text-rose-300">
-                      Do Not Pursue
-                    </div>
-                    <div className="text-slate-500 dark:text-slate-400">
-                      0–54 · 基础或审题偏
-                    </div>
-                  </div>
-                </div>
                 </div>
               </div>
             </aside>

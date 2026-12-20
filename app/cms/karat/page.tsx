@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import {
   Activity,
@@ -25,6 +25,7 @@ import {
 
 import { useFetch } from "@/context/FetchContext";
 import PageHeading from "@/components/cms/PageHeading";
+import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
 import { formatDateTime, formatNumber } from "@/components/cms/format";
 import {
@@ -271,11 +272,6 @@ export default function KaratAdminCmsPage() {
       setUpdatingQsetId(null);
     }
   };
-
-  const maxDailyCount = useMemo(() => {
-    if (!overview?.daily_trend?.length) return 1;
-    return Math.max(1, ...overview.daily_trend.map((d) => d.started));
-  }, [overview]);
 
   const handleRefreshAll = () => {
     void loadOverview();
@@ -655,57 +651,21 @@ export default function KaratAdminCmsPage() {
 
               {/* Row 3: Daily Activity Trend + Domain Comparison */}
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-6 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="mb-4 flex items-center justify-between">
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-6 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="mb-3 flex items-center justify-between gap-2">
                     <h2 className="text-base font-bold">每日模考活跃趋势</h2>
                     <div className="flex items-center gap-3 text-sm text-slate-500">
                       <span className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-slate-300 dark:bg-slate-600" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
                         开考
                       </span>
                       <span className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-teal-600" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
                         完考
                       </span>
                     </div>
                   </div>
-                  <div className="flex h-44 items-end gap-1.5 pt-2">
-                    {overview.daily_trend.map((d) => {
-                      const hTotal = Math.round(
-                        (d.started / maxDailyCount) * 100
-                      );
-                      const hDone = Math.round(
-                        (d.completed / maxDailyCount) * 100
-                      );
-                      return (
-                        <div
-                          key={d.date}
-                          className="group relative flex h-full flex-1 flex-col items-center justify-end gap-1"
-                          title={`${d.date}: 开考 ${d.started} 场，完考 ${d.completed} 场${
-                            d.avg_score != null ? `，均分 ${d.avg_score}` : ""
-                          }`}
-                        >
-                          <div className="relative flex h-full w-full items-end justify-center">
-                            <div
-                              className="w-full max-w-[22px] rounded-t bg-slate-200 transition dark:bg-slate-700"
-                              style={{
-                                height: `${d.started > 0 ? Math.max(8, hTotal) : 3}%`,
-                              }}
-                            />
-                            {d.completed > 0 && (
-                              <div
-                                className="absolute bottom-0 w-full max-w-[22px] rounded-t bg-teal-600 transition"
-                                style={{ height: `${Math.max(8, hDone)}%` }}
-                              />
-                            )}
-                          </div>
-                          <span className="text-sm text-slate-400">
-                            {d.date.slice(8)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <KaratDailyTrendChart data={overview.daily_trend} />
                 </section>
 
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-6 dark:border-slate-800 dark:bg-slate-900">

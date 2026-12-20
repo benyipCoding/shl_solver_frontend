@@ -19,8 +19,10 @@ import {
   HelpCircle,
   Loader2,
   Lock,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   Play,
   RotateCcw,
   Send,
@@ -140,15 +142,20 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   >("idle");
   const [streamingAiText, setStreamingAiText] = useState<string>("");
   const [micMode, setMicMode] = useState<"ptt" | "vad">("vad");
+  const [autoStopEnabled, setAutoStopEnabled] = useState<boolean>(true);
+  const [silenceDurationMs, setSilenceDurationMs] = useState<number>(3500);
   const [textInput, setTextInput] = useState<string>("");
   const [showSubtitlesInPractice, setShowSubtitlesInPractice] = useState(true);
   const [activeGlossaryTerm, setActiveGlossaryTerm] = useState<string | null>(null);
 
-  // Code Execution states
+  // Code Execution & Resizable Split Pane states
   const [isRunningCode, setIsRunningCode] = useState(false);
   const [isSubmittingTests, setIsSubmittingTests] = useState(false);
   const [execResult, setExecResult] = useState<CodeExecutionResponse | null>(null);
   const [consoleTab, setConsoleTab] = useState<"output" | "tests">("output");
+  const [consoleHeightRatio, setConsoleHeightRatio] = useState<number>(30); // % of editor+console height
+  const [isResizingConsole, setIsResizingConsole] = useState<boolean>(false);
+  const editorSplitRef = useRef<HTMLDivElement | null>(null);
 
   // Evaluation Overlay states
   const [isFinishing, setIsFinishing] = useState(false);
@@ -179,6 +186,91 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [transcript, streamingAiText]);
+
+  // Restore user preferences for console split ratio & VAD auto-stop settings
+  useEffect(() => {
+    try {
+      const savedRatio = Number(window.localStorage.getItem("karat_console_ratio"));
+      if (Number.isFinite(savedRatio) && savedRatio >= 14 && savedRatio <= 76) {
+        setConsoleHeightRatio(savedRatio);
+      }
+      const savedAutoStop = window.localStorage.getItem("karat_auto_stop_enabled");
+      if (savedAutoStop === "0" || savedAutoStop === "false") {
+        setAutoStopEnabled(false);
+      } else if (savedAutoStop === "1" || savedAutoStop === "true") {
+        setAutoStopEnabled(true);
+      }
+      const savedSilence = Number(window.localStorage.getItem("karat_silence_ms"));
+      if ([2500, 3500, 5000].includes(savedSilence)) {
+        setSilenceDurationMs(savedSilence);
+      }
+    } catch {
+      // Ignore storage access errors in private mode
+    }
+  }, []);
+
+  const updateConsoleRatio = useCallback((nextRatio: number) => {
+    const clamped = Math.max(14, Math.min(76, Math.round(nextRatio * 10) / 10));
+    setConsoleHeightRatio(clamped);
+    try {
+      window.localStorage.setItem("karat_console_ratio", String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleAutoStop = useCallback(() => {
+    setAutoStopEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("karat_auto_stop_enabled", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleChangeSilenceMs = useCallback((ms: number) => {
+    setSilenceDurationMs(ms);
+    try {
+      window.localStorage.setItem("karat_silence_ms", String(ms));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSplitterPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setIsResizingConsole(true);
+    },
+    []
+  );
+
+  const handleSplitterPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isResizingConsole || !editorSplitRef.current) return;
+      const rect = editorSplitRef.current.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const distFromBottom = rect.bottom - e.clientY;
+      const pct = (distFromBottom / rect.height) * 100;
+      updateConsoleRatio(pct);
+    },
+    [isResizingConsole, updateConsoleRatio]
+  );
+
+  const handleSplitterPointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isResizingConsole) return;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      setIsResizingConsole(false);
+    },
+    [isResizingConsole]
+  );
 
   const elapsedSec = useMemo(
     () => Math.max(0, session.duration_seconds - remainingSec),
@@ -398,8 +490,8 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   );
 
   const recorder = useVoiceRecorder({
-    autoStopOnSilence: micMode === "vad",
-    silenceDurationMs: 1850,
+    autoStopOnSilence: micMode === "vad" && autoStopEnabled,
+    silenceDurationMs,
     onAutoStop: (res) => {
       sendCandidateTurn({ audio: res });
     },
@@ -1149,164 +1241,228 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             </div>
           </div>
 
-          {/* Monaco Code Editor */}
-          <div className="flex-1 min-h-0 relative">
-            {session.unlocked_part < 1 && (
-              <div className="absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-[1px] flex flex-col items-center justify-center text-center p-6">
-                <Lock className="w-8 h-8 text-indigo-400 mb-3" />
-                <p className="text-base font-semibold text-white">
-                  {isZh
-                    ? "代码编辑器将在技术问答结束后自动解锁"
-                    : "Coding Editor Unlocks Automatically After Technical Discussion"}
-                </p>
-                <p className="text-sm text-slate-400 mt-1.5 max-w-md leading-relaxed">
-                  {isZh
-                    ? "请先跟随 AI 面试官完成口语技术问答，问答结束后面试官会自动为你解锁 Part 1 题干与编辑器（如需提前跳过也可点右上角「跳过本环节」）。"
-                    : "Complete the spoken technical discussion with your Karat IE first—Part 1 and this editor will unlock automatically as soon as discussion finishes."}
-                </p>
-              </div>
-            )}
-            <MonacoEditor
-              height="100%"
-              language={monacoLanguage(language)}
-              theme="vs-dark"
-              value={currentCode}
-              onChange={(val) =>
-                setCodeByPart((prev) => ({
-                  ...prev,
-                  [String(activePartTab)]: val ?? "",
-                }))
-              }
-              options={{
-                minimap: { enabled: false },
-                fontSize: 15,
-                tabSize: 4,
-                automaticLayout: true,
-                quickSuggestions: false,
-                suggestOnTriggerCharacters: false,
-                parameterHints: { enabled: false },
-                inlineSuggest: { enabled: false },
-                wordWrap: "on",
-                scrollBeyondLastLine: false,
-                padding: { top: 12 },
-              }}
-            />
-          </div>
-
-          {/* Bottom Console Output & Test Results */}
-          <div className="h-52 shrink-0 border-t border-slate-800 bg-slate-950 flex flex-col">
-            <div className="min-h-10 py-1.5 px-3 border-b border-slate-800 flex items-center justify-between text-sm">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setConsoleTab("output")}
-                  className={`flex items-center gap-1 font-medium ${
-                    consoleTab === "output" ? "text-white" : "text-slate-500"
-                  }`}
-                >
-                  <Terminal className="w-3.5 h-3.5" />
-                  Console Output
-                </button>
-                <button
-                  onClick={() => setConsoleTab("tests")}
-                  className={`flex items-center gap-1 font-medium ${
-                    consoleTab === "tests" ? "text-white" : "text-slate-500"
-                  }`}
-                >
-                  Sample Tests
-                  {execResult && execResult.total_tests > 0 && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded text-sm ${
-                        execResult.passed_tests === execResult.total_tests
-                          ? "bg-emerald-500/20 text-emerald-300"
-                          : "bg-amber-500/20 text-amber-300"
-                      }`}
-                    >
-                      {execResult.passed_tests}/{execResult.total_tests}
-                    </span>
-                  )}
-                </button>
-              </div>
-              {execResult && (
-                <span className="text-sm text-slate-400 font-mono">
-                  {execResult.runtime_ms}ms · exit {execResult.exit_code}
-                </span>
+          {/* Resizable Editor + Console Split Container */}
+          <div
+            ref={editorSplitRef}
+            className="flex-1 min-h-0 flex flex-col relative"
+          >
+            {/* Monaco Code Editor */}
+            <div className="flex-1 min-h-0 relative">
+              {isResizingConsole && (
+                <div className="absolute inset-0 z-20 cursor-row-resize" />
               )}
+              {session.unlocked_part < 1 && (
+                <div className="absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-[1px] flex flex-col items-center justify-center text-center p-6">
+                  <Lock className="w-8 h-8 text-indigo-400 mb-3" />
+                  <p className="text-base font-semibold text-white">
+                    {isZh
+                      ? "代码编辑器将在技术问答结束后自动解锁"
+                      : "Coding Editor Unlocks Automatically After Technical Discussion"}
+                  </p>
+                  <p className="text-sm text-slate-400 mt-1.5 max-w-md leading-relaxed">
+                    {isZh
+                      ? "请先跟随 AI 面试官完成口语技术问答，问答结束后面试官会自动为你解锁 Part 1 题干与编辑器（如需提前跳过也可点右上角「跳过本环节」）。"
+                      : "Complete the spoken technical discussion with your Karat IE first—Part 1 and this editor will unlock automatically as soon as discussion finishes."}
+                  </p>
+                </div>
+              )}
+              <MonacoEditor
+                height="100%"
+                language={monacoLanguage(language)}
+                theme="vs-dark"
+                value={currentCode}
+                onChange={(val) =>
+                  setCodeByPart((prev) => ({
+                    ...prev,
+                    [String(activePartTab)]: val ?? "",
+                  }))
+                }
+                options={{
+                  minimap: { enabled: false },
+                  fontSize: 15,
+                  tabSize: 4,
+                  automaticLayout: true,
+                  quickSuggestions: false,
+                  suggestOnTriggerCharacters: false,
+                  parameterHints: { enabled: false },
+                  inlineSuggest: { enabled: false },
+                  wordWrap: "on",
+                  scrollBeyondLastLine: false,
+                  padding: { top: 12 },
+                }}
+              />
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 font-mono text-sm select-text">
-              {!execResult ? (
-                <p className="text-slate-500">
-                  Click &quot;Run Code&quot; to execute your script with print/console.log debugging, or &quot;Run Sample Tests&quot; to verify Part {activePartTab} assertions.
-                </p>
-              ) : consoleTab === "output" ? (
-                <div className="space-y-2">
-                  {execResult.timed_out && (
-                    <div className="text-rose-400 flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5" /> Execution timed out!
-                    </div>
-                  )}
-                  {execResult.stdout && (
-                    <pre className="whitespace-pre-wrap text-slate-200">
-                      {execResult.stdout}
-                    </pre>
-                  )}
-                  {execResult.stderr && (
-                    <pre className="whitespace-pre-wrap text-rose-400">
-                      {execResult.stderr}
-                    </pre>
-                  )}
-                  {!execResult.stdout && !execResult.stderr && (
-                    <span className="text-slate-500">(No output)</span>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {execResult.cases.length === 0 ? (
-                    <span className="text-slate-500">
-                      No structured test results yet. Click &quot;Run Sample Tests&quot;.
-                    </span>
-                  ) : (
-                    execResult.cases.map((c) => (
-                      <div
-                        key={c.name}
-                        className={`rounded px-2.5 py-1.5 border ${
-                          c.passed
-                            ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-200"
-                            : "bg-rose-950/30 border-rose-500/30 text-rose-200"
+            {/* Draggable Horizontal Resize Handle */}
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="上下拖动调节代码编辑区与控制台高度比例"
+              title="上下拖动调节代码区与控制台大小（双击重置默认比例）"
+              onPointerDown={handleSplitterPointerDown}
+              onPointerMove={handleSplitterPointerMove}
+              onPointerUp={handleSplitterPointerUp}
+              onPointerCancel={handleSplitterPointerUp}
+              onDoubleClick={() => updateConsoleRatio(30)}
+              className={`h-2.5 shrink-0 cursor-row-resize group flex items-center justify-center border-y transition-colors touch-none ${
+                isResizingConsole
+                  ? "bg-indigo-500/30 border-indigo-400"
+                  : "bg-slate-900 border-slate-800 hover:bg-indigo-500/20 hover:border-indigo-500/50"
+              }`}
+            >
+              <span
+                className={`w-12 h-1 rounded-full transition-colors ${
+                  isResizingConsole
+                    ? "bg-indigo-300"
+                    : "bg-slate-600 group-hover:bg-indigo-400"
+                }`}
+              />
+            </div>
+
+            {/* Bottom Console Output & Test Results */}
+            <div
+              style={{ height: `${consoleHeightRatio}%` }}
+              className="min-h-[110px] shrink-0 bg-slate-950 flex flex-col"
+            >
+              <div className="min-h-10 py-1.5 px-3 border-b border-slate-800 flex items-center justify-between gap-2 text-sm shrink-0">
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setConsoleTab("output")}
+                    className={`flex items-center gap-1 font-medium ${
+                      consoleTab === "output" ? "text-white" : "text-slate-500"
+                    }`}
+                  >
+                    <Terminal className="w-3.5 h-3.5" />
+                    Console Output
+                  </button>
+                  <button
+                    onClick={() => setConsoleTab("tests")}
+                    className={`flex items-center gap-1 font-medium ${
+                      consoleTab === "tests" ? "text-white" : "text-slate-500"
+                    }`}
+                  >
+                    Sample Tests
+                    {execResult && execResult.total_tests > 0 && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-sm ${
+                          execResult.passed_tests === execResult.total_tests
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-amber-500/20 text-amber-300"
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="flex items-center gap-1.5 font-semibold">
-                            {c.passed ? (
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            ) : (
-                              <XCircle className="w-3.5 h-3.5 text-rose-400" />
-                            )}
-                            {c.name}
-                          </span>
-                          <span className="text-sm opacity-70">
-                            {c.runtime_ms}ms
-                          </span>
-                        </div>
-                        {!c.passed && (
-                          <div className="mt-1 text-sm space-y-0.5 text-slate-300">
-                            {c.error ? (
-                              <div className="text-rose-300 whitespace-pre-wrap">
-                                {c.error}
-                              </div>
-                            ) : (
-                              <>
-                                <div>Expected: {c.expected}</div>
-                                <div>Actual: {c.actual}</div>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  )}
+                        {execResult.passed_tests}/{execResult.total_tests}
+                      </span>
+                    )}
+                  </button>
                 </div>
-              )}
+                <div className="flex items-center gap-2.5">
+                  {execResult && (
+                    <span className="text-sm text-slate-400 font-mono">
+                      {execResult.runtime_ms}ms · exit {execResult.exit_code}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateConsoleRatio(consoleHeightRatio >= 52 ? 30 : 62)
+                    }
+                    className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white flex items-center gap-1 text-sm transition"
+                    title={
+                      consoleHeightRatio >= 52
+                        ? "还原控制台默认高度"
+                        : "放大控制台查看完整报错输出"
+                    }
+                  >
+                    {consoleHeightRatio >= 52 ? (
+                      <>
+                        <Minimize2 className="w-3.5 h-3.5" />
+                        <span>还原</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>展开</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 font-mono text-sm select-text">
+                {!execResult ? (
+                  <p className="text-slate-500">
+                    Click &quot;Run Code&quot; to execute your script with print/console.log debugging, or &quot;Run Sample Tests&quot; to verify Part {activePartTab} assertions.
+                  </p>
+                ) : consoleTab === "output" ? (
+                  <div className="space-y-2">
+                    {execResult.timed_out && (
+                      <div className="text-rose-400 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" /> Execution timed out!
+                      </div>
+                    )}
+                    {execResult.stdout && (
+                      <pre className="whitespace-pre-wrap text-slate-200">
+                        {execResult.stdout}
+                      </pre>
+                    )}
+                    {execResult.stderr && (
+                      <pre className="whitespace-pre-wrap text-rose-400">
+                        {execResult.stderr}
+                      </pre>
+                    )}
+                    {!execResult.stdout && !execResult.stderr && (
+                      <span className="text-slate-500">(No output)</span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {execResult.cases.length === 0 ? (
+                      <span className="text-slate-500">
+                        No structured test results yet. Click &quot;Run Sample Tests&quot;.
+                      </span>
+                    ) : (
+                      execResult.cases.map((c) => (
+                        <div
+                          key={c.name}
+                          className={`rounded px-2.5 py-1.5 border ${
+                            c.passed
+                              ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-200"
+                              : "bg-rose-950/30 border-rose-500/30 text-rose-200"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="flex items-center gap-1.5 font-semibold">
+                              {c.passed ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                              ) : (
+                                <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                              )}
+                              {c.name}
+                            </span>
+                            <span className="text-sm opacity-70">
+                              {c.runtime_ms}ms
+                            </span>
+                          </div>
+                          {!c.passed && (
+                            <div className="mt-1 text-sm space-y-0.5 text-slate-300">
+                              {c.error ? (
+                                <div className="text-rose-300 whitespace-pre-wrap">
+                                  {c.error}
+                                </div>
+                              ) : (
+                                <>
+                                  <div>Expected: {c.expected}</div>
+                                  <div>Actual: {c.actual}</div>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </section>
@@ -1314,8 +1470,8 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
       {/* Bottom Voice Control Dock */}
       <footer className="min-h-[72px] py-2 shrink-0 border-t border-slate-800 bg-slate-900 px-4 flex flex-wrap items-center justify-between gap-4">
-        {/* Mic Mode Switch (VAD default first) */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Mic Mode Switch + Configurable Auto-Stop Controls */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700 text-sm">
             <button
               onClick={() => setMicMode("vad")}
@@ -1324,9 +1480,9 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                   ? "bg-emerald-600 text-white font-medium"
                   : "text-slate-400 hover:text-slate-200"
               }`}
-              title="默认推荐：点击或按 Alt+M 开口，停顿 1.8 秒自动发送"
+              title="默认推荐：点击或按 Alt+M 开口；支持自动静音停或手动点击发送"
             >
-              自动静音停 VAD
+              点击发言
             </button>
             <button
               onClick={() => setMicMode("ptt")}
@@ -1340,6 +1496,41 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               按住发言 PTT
             </button>
           </div>
+
+          {micMode === "vad" && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700 px-2 py-0.5 text-sm">
+              <button
+                type="button"
+                onClick={handleToggleAutoStop}
+                className={`px-2 py-0.5 rounded-md font-medium transition ${
+                  autoStopEnabled
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"
+                    : "bg-slate-700/80 text-slate-300 border border-slate-600"
+                }`}
+                title={
+                  autoStopEnabled
+                    ? "已开启静音自动停：说完停顿指定秒数后自动发送，点击可切换为纯手动点停"
+                    : "已关闭自动停：思考卡壳不会误发送，说完后手动点击按钮或按 Alt+M 发送"
+                }
+              >
+                {autoStopEnabled ? "自动停：开" : "自动停：关"}
+              </button>
+
+              {autoStopEnabled && (
+                <select
+                  aria-label="静音自动发送等待时长"
+                  value={silenceDurationMs}
+                  onChange={(e) => handleChangeSilenceMs(Number(e.target.value))}
+                  className="bg-slate-900 border border-slate-700 rounded-md px-2 py-0.5 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  title="说话停顿多久后自动发送"
+                >
+                  <option value={2500}>停顿 2.5s</option>
+                  <option value={3500}>停顿 3.5s</option>
+                  <option value={5000}>停顿 5.0s</option>
+                </select>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Center Primary Mic Control + Barge-in */}
@@ -1402,7 +1593,13 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               {recorder.isRecording ? (
                 <>
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>聆听中（停顿自动发送）</span>
+                  <span>
+                    {autoStopEnabled
+                      ? recorder.silenceRemainingMs !== null
+                        ? `静默 ${(recorder.silenceRemainingMs / 1000).toFixed(1)}s 自动发 · 点击立发`
+                        : "聆听中 · 点击立即发送"
+                      : "录音中（手动停）· 点击发送"}
+                  </span>
                   <MicVolumeBars level={recorder.micLevel} />
                 </>
               ) : (
