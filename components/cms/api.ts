@@ -13,10 +13,17 @@ import {
   CmsFetcher,
   CreditLogFilters,
   CreditType,
+  SortOrder,
   TokenRecordFilters,
   UserFilters,
   WalletFilters,
 } from "@/interfaces/cms";
+import { parseOptionalNonNegativeInt } from "./table-utils";
+
+interface ListSortParams {
+  sortBy?: string;
+  sortOrder?: SortOrder;
+}
 
 const buildQueryString = (
   params: Record<string, string | number | boolean | undefined>,
@@ -48,7 +55,8 @@ const toIsoDateTime = (value: string) => {
     return undefined;
   }
 
-  return new Date(value).toISOString();
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 };
 
 const requestApi = async <T>(
@@ -95,6 +103,7 @@ export const listAdminUsers = async (
   page: number,
   pageSize: number,
   filters: UserFilters,
+  sort?: ListSortParams,
 ) => {
   const query = buildQueryString({
     page,
@@ -104,6 +113,12 @@ export const listAdminUsers = async (
     is_staff: toBooleanQuery(filters.isStaff),
     is_superuser: toBooleanQuery(filters.isSuperuser),
     can_use_karat_autopilot: toBooleanQuery(filters.canUseKaratAutopilot),
+    start_at: toIsoDateTime(filters.startAt),
+    end_at: toIsoDateTime(filters.endAt),
+    min_credits: parseOptionalNonNegativeInt(filters.minCredits),
+    max_credits: parseOptionalNonNegativeInt(filters.maxCredits),
+    sort_by: sort?.sortBy || undefined,
+    sort_order: sort?.sortBy ? sort.sortOrder || "desc" : undefined,
   });
 
   return requestApi<AdminListResponse<AdminUserSummary>>(
@@ -150,12 +165,18 @@ export const listAdminWallets = async (
   page: number,
   pageSize: number,
   filters: WalletFilters,
+  sort?: ListSortParams,
 ) => {
   const query = buildQueryString({
     page,
     page_size: pageSize,
     keyword: filters?.keyword?.trim() || undefined,
     only_with_wallet: filters.onlyWithWallet,
+    has_paid_credits: toBooleanQuery(filters.hasPaidCredits),
+    min_total_credits: parseOptionalNonNegativeInt(filters.minTotalCredits),
+    max_total_credits: parseOptionalNonNegativeInt(filters.maxTotalCredits),
+    sort_by: sort?.sortBy || undefined,
+    sort_order: sort?.sortBy ? sort.sortOrder || "desc" : undefined,
   });
 
   return requestApi<AdminListResponse<AdminWalletSummary>>(
@@ -202,16 +223,21 @@ export const listAdminCreditLogs = async (
   page: number,
   pageSize: number,
   filters: CreditLogFilters,
+  sort?: ListSortParams,
 ) => {
   const query = buildQueryString({
     page,
     page_size: pageSize,
     keyword: filters?.keyword?.trim() || undefined,
-    user_id: filters?.userId?.trim() || undefined,
+    user_id: parseOptionalNonNegativeInt(filters?.userId),
     credit_type: filters.creditType === "all" ? undefined : filters.creditType,
     action_type: filters.actionType === "all" ? undefined : filters.actionType,
+    amount_direction:
+      filters.amountDirection === "all" ? undefined : filters.amountDirection,
     start_at: toIsoDateTime(filters.startAt),
     end_at: toIsoDateTime(filters.endAt),
+    sort_by: sort?.sortBy || undefined,
+    sort_order: sort?.sortBy ? sort.sortOrder || "desc" : undefined,
   });
 
   return requestApi<AdminListResponse<AdminCreditLogItem>>(
@@ -263,15 +289,22 @@ export const listAdminTokenRecords = async (
   page: number,
   pageSize: number,
   filters: TokenRecordFilters,
+  sort?: ListSortParams,
 ) => {
   const query = buildQueryString({
     page,
     page_size: pageSize,
     keyword: filters?.keyword?.trim() || undefined,
-    user_id: filters?.userId?.trim() || undefined,
+    user_id: parseOptionalNonNegativeInt(filters?.userId),
     model: filters?.model?.trim() || undefined,
+    request_path: filters?.requestPath?.trim() || undefined,
+    ip: filters?.ip?.trim() || undefined,
+    min_tokens: parseOptionalNonNegativeInt(filters.minTokens),
+    max_tokens: parseOptionalNonNegativeInt(filters.maxTokens),
     start_at: toIsoDateTime(filters.startAt),
     end_at: toIsoDateTime(filters.endAt),
+    sort_by: sort?.sortBy || undefined,
+    sort_order: sort?.sortBy ? sort.sortOrder || "desc" : undefined,
   });
 
   return requestApi<AdminListResponse<AdminTokenRecordItem>>(

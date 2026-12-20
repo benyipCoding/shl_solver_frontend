@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import {
   Activity,
@@ -17,6 +17,7 @@ import {
   LoaderCircle,
   MessageSquareText,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   TrendingUp,
@@ -27,6 +28,16 @@ import { useFetch } from "@/context/FetchContext";
 import PageHeading from "@/components/cms/PageHeading";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
+import TableHeaderCell, {
+  ColumnFilterOptionList,
+  popoverInputClassName,
+} from "@/components/cms/TableHeaderCell";
+import {
+  sortClientItems,
+  toggleSortState,
+  type SortOrder,
+  type SortState,
+} from "@/components/cms/table-utils";
 import { formatDateTime, formatNumber } from "@/components/cms/format";
 import {
   KaratAdminOverview,
@@ -86,6 +97,14 @@ export default function KaratAdminCmsPage() {
   // Overview state
   const [overview, setOverview] = useState<KaratAdminOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [domainSort, setDomainSort] = useState<
+    SortState<"sessions" | "completion_rate" | "avg_score" | "avg_hints">
+  >({ sortBy: "", sortOrder: "desc" });
+  const [learnerSort, setLearnerSort] = useState<
+    SortState<
+      "total_sessions" | "best_score" | "score_lift" | "debrief_questions"
+    >
+  >({ sortBy: "total_sessions", sortOrder: "desc" });
 
   // Sessions state
   const [sessionsData, setSessionsData] =
@@ -95,9 +114,21 @@ export default function KaratAdminCmsPage() {
   const [keyword, setKeyword] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
   const [langFilter, setLangFilter] = useState("");
+  const [modeFilter, setModeFilter] = useState("");
+  const [redoFilter, setRedoFilter] = useState<"" | "true" | "false">("");
   const [phaseFilter, setPhaseFilter] = useState("");
   const [recFilter, setRecFilter] = useState("");
   const [anomalyOnly, setAnomalyOnly] = useState(false);
+  const [sessionSort, setSessionSort] = useState<
+    SortState<
+      | "created_at"
+      | "username"
+      | "unlocked_part"
+      | "overall_score"
+      | "avg_latency_ms"
+      | "friction_count"
+    >
+  >({ sortBy: "created_at", sortOrder: "desc" });
 
   // Question bank state
   const [questionSets, setQuestionSets] = useState<KaratAdminQuestionSetItem[]>(
@@ -105,6 +136,23 @@ export default function KaratAdminCmsPage() {
   );
   const [loadingBank, setLoadingBank] = useState(false);
   const [updatingQsetId, setUpdatingQsetId] = useState<number | null>(null);
+  const [bankKeyword, setBankKeyword] = useState("");
+  const [bankDomainFilter, setBankDomainFilter] = useState("");
+  const [bankLevelFilter, setBankLevelFilter] = useState("");
+  const [bankSourceFilter, setBankSourceFilter] = useState<
+    "" | "seeded" | "custom"
+  >("");
+  const [bankStatusFilter, setBankStatusFilter] = useState("");
+  const [bankSort, setBankSort] = useState<
+    SortState<
+      | "title"
+      | "domain"
+      | "sessions_count"
+      | "completion_rate"
+      | "avg_score"
+      | "avg_hints"
+    >
+  >({ sortBy: "", sortOrder: "desc" });
 
   // Inspector drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -141,9 +189,15 @@ export default function KaratAdminCmsPage() {
       if (keyword.trim()) params.set("keyword", keyword.trim());
       if (domainFilter) params.set("domain", domainFilter);
       if (langFilter) params.set("interview_language", langFilter);
+      if (modeFilter) params.set("mode", modeFilter);
+      if (redoFilter) params.set("is_redo", redoFilter);
       if (phaseFilter) params.set("phase", phaseFilter);
       if (recFilter) params.set("recommendation", recFilter);
       if (anomalyOnly) params.set("anomaly_only", "true");
+      if (sessionSort.sortBy) {
+        params.set("sort_by", sessionSort.sortBy);
+        params.set("sort_order", sessionSort.sortOrder);
+      }
 
       const res = await customFetch(
         `/api/admin/karat/sessions?${params.toString()}`,
@@ -168,9 +222,12 @@ export default function KaratAdminCmsPage() {
     domainFilter,
     keyword,
     langFilter,
+    modeFilter,
     page,
     phaseFilter,
     recFilter,
+    redoFilter,
+    sessionSort,
   ]);
 
   const loadQuestionBank = useCallback(async () => {
@@ -240,8 +297,124 @@ export default function KaratAdminCmsPage() {
     setAnomalyOnly(Boolean(opts.anomaly));
     setPhaseFilter(opts.phase || "");
     setDomainFilter(opts.domain || "");
+    setModeFilter("");
+    setRedoFilter("");
     setMainTab("sessions");
   };
+
+  const resetSessionFilters = () => {
+    setPage(1);
+    setKeyword("");
+    setDomainFilter("");
+    setLangFilter("");
+    setModeFilter("");
+    setRedoFilter("");
+    setPhaseFilter("");
+    setRecFilter("");
+    setAnomalyOnly(false);
+    setSessionSort({ sortBy: "created_at", sortOrder: "desc" });
+  };
+
+  const resetBankFilters = () => {
+    setBankKeyword("");
+    setBankDomainFilter("");
+    setBankLevelFilter("");
+    setBankSourceFilter("");
+    setBankStatusFilter("");
+    setBankSort({ sortBy: "", sortOrder: "desc" });
+  };
+
+  const sortedDomainStats = useMemo(() => {
+    const items = overview?.domain_stats ?? [];
+    if (!domainSort.sortBy) return items;
+    return sortClientItems(
+      items,
+      (ds) => {
+        if (domainSort.sortBy === "sessions") return ds.sessions;
+        if (domainSort.sortBy === "completion_rate")
+          return ds.sessions ? ds.completion_rate : null;
+        if (domainSort.sortBy === "avg_score") return ds.avg_score;
+        return ds.sessions ? ds.avg_hints : null;
+      },
+      domainSort.sortOrder,
+    );
+  }, [domainSort, overview]);
+
+  const sortedTopLearners = useMemo(() => {
+    const items = overview?.top_learners ?? [];
+    if (!learnerSort.sortBy) return items;
+    return sortClientItems(
+      items,
+      (u) => {
+        if (learnerSort.sortBy === "total_sessions") return u.total_sessions;
+        if (learnerSort.sortBy === "best_score") return u.best_score;
+        if (learnerSort.sortBy === "score_lift") return u.score_lift;
+        return u.debrief_questions;
+      },
+      learnerSort.sortOrder,
+    );
+  }, [learnerSort, overview]);
+
+  const availableBankLevels = useMemo(
+    () =>
+      Array.from(new Set(questionSets.map((q) => q.level).filter(Boolean))).sort(),
+    [questionSets],
+  );
+
+  const availableBankStatuses = useMemo(
+    () =>
+      Array.from(
+        new Set(questionSets.map((q) => q.verification_status).filter(Boolean)),
+      ).sort(),
+    [questionSets],
+  );
+
+  const filteredQuestionSets = useMemo(() => {
+    const normalizedKw = bankKeyword.trim().toLowerCase();
+    const filtered = questionSets.filter((q) => {
+      if (bankDomainFilter && q.domain !== bankDomainFilter) return false;
+      if (bankLevelFilter && q.level !== bankLevelFilter) return false;
+      if (bankSourceFilter === "seeded" && !q.is_seeded) return false;
+      if (bankSourceFilter === "custom" && q.is_seeded) return false;
+      if (bankStatusFilter && q.verification_status !== bankStatusFilter)
+        return false;
+      if (normalizedKw) {
+        const haystack = [
+          q.title,
+          q.title_zh,
+          q.slug,
+          q.creator_username || "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(normalizedKw)) return false;
+      }
+      return true;
+    });
+
+    if (!bankSort.sortBy) return filtered;
+    return sortClientItems(
+      filtered,
+      (q) => {
+        if (bankSort.sortBy === "title") return q.title_zh || q.title;
+        if (bankSort.sortBy === "domain") return DOMAIN_LABELS[q.domain] || q.domain;
+        if (bankSort.sortBy === "sessions_count") return q.sessions_count;
+        if (bankSort.sortBy === "completion_rate")
+          return q.sessions_count ? q.completion_rate : null;
+        if (bankSort.sortBy === "avg_score") return q.avg_score;
+        return q.sessions_count ? q.avg_hints : null;
+      },
+      bankSort.sortOrder,
+    );
+  }, [
+    bankDomainFilter,
+    bankKeyword,
+    bankLevelFilter,
+    bankSort,
+    bankSourceFilter,
+    bankStatusFilter,
+    questionSets,
+  ]);
 
   const handleToggleQuestionSet = async (q: KaratAdminQuestionSetItem) => {
     const nextStatus =
@@ -682,16 +855,82 @@ export default function KaratAdminCmsPage() {
                       <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
                         <tr>
                           <th className="pb-2.5 font-medium">岗位方向</th>
-                          <th className="pb-2.5 text-right font-medium">场次</th>
-                          <th className="pb-2.5 text-right font-medium">完考率</th>
-                          <th className="pb-2.5 text-right font-medium">均分</th>
-                          <th className="pb-2.5 text-right font-medium">
-                            均 Hint
-                          </th>
+                          <TableHeaderCell
+                            label="场次"
+                            align="right"
+                            className="pb-2.5 font-medium"
+                            sortKey="sessions"
+                            activeSortBy={domainSort.sortBy}
+                            activeSortOrder={domainSort.sortOrder}
+                            defaultSortOrder="desc"
+                            onSort={(key, order) =>
+                              setDomainSort((prev) =>
+                                toggleSortState(
+                                  prev,
+                                  key as "sessions",
+                                  order as SortOrder,
+                                ),
+                              )
+                            }
+                          />
+                          <TableHeaderCell
+                            label="完考率"
+                            align="right"
+                            className="pb-2.5 font-medium"
+                            sortKey="completion_rate"
+                            activeSortBy={domainSort.sortBy}
+                            activeSortOrder={domainSort.sortOrder}
+                            defaultSortOrder="desc"
+                            onSort={(key, order) =>
+                              setDomainSort((prev) =>
+                                toggleSortState(
+                                  prev,
+                                  key as "completion_rate",
+                                  order as SortOrder,
+                                ),
+                              )
+                            }
+                          />
+                          <TableHeaderCell
+                            label="均分"
+                            align="right"
+                            className="pb-2.5 font-medium"
+                            sortKey="avg_score"
+                            activeSortBy={domainSort.sortBy}
+                            activeSortOrder={domainSort.sortOrder}
+                            defaultSortOrder="desc"
+                            onSort={(key, order) =>
+                              setDomainSort((prev) =>
+                                toggleSortState(
+                                  prev,
+                                  key as "avg_score",
+                                  order as SortOrder,
+                                ),
+                              )
+                            }
+                          />
+                          <TableHeaderCell
+                            label="均 Hint"
+                            align="right"
+                            className="pb-2.5 font-medium"
+                            sortKey="avg_hints"
+                            activeSortBy={domainSort.sortBy}
+                            activeSortOrder={domainSort.sortOrder}
+                            defaultSortOrder="desc"
+                            onSort={(key, order) =>
+                              setDomainSort((prev) =>
+                                toggleSortState(
+                                  prev,
+                                  key as "avg_hints",
+                                  order as SortOrder,
+                                ),
+                              )
+                            }
+                          />
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {overview.domain_stats.map((ds) => (
+                        {sortedDomainStats.map((ds) => (
                           <tr
                             key={ds.domain}
                             onClick={() =>
@@ -735,7 +974,7 @@ export default function KaratAdminCmsPage() {
                       高频备考学员与成长追踪
                     </h2>
                     <span className="text-sm text-slate-400">
-                      按模拟场次排序 Top 10
+                      Top 10 · 点击列标题可切换排序
                     </span>
                   </div>
                   {overview.top_learners.length === 0 ? (
@@ -748,22 +987,82 @@ export default function KaratAdminCmsPage() {
                         <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
                           <tr>
                             <th className="pb-2.5 font-medium">学员</th>
-                            <th className="pb-2.5 text-right font-medium">
-                              场次(中/英)
-                            </th>
-                            <th className="pb-2.5 text-right font-medium">
-                              最高分
-                            </th>
-                            <th className="pb-2.5 text-right font-medium">
-                              首→末涨分
-                            </th>
-                            <th className="pb-2.5 text-right font-medium">
-                              私教追问
-                            </th>
+                            <TableHeaderCell
+                              label="场次(中/英)"
+                              align="right"
+                              className="pb-2.5 font-medium"
+                              sortKey="total_sessions"
+                              activeSortBy={learnerSort.sortBy}
+                              activeSortOrder={learnerSort.sortOrder}
+                              defaultSortOrder="desc"
+                              onSort={(key, order) =>
+                                setLearnerSort((prev) =>
+                                  toggleSortState(
+                                    prev,
+                                    key as "total_sessions",
+                                    order as SortOrder,
+                                  ),
+                                )
+                              }
+                            />
+                            <TableHeaderCell
+                              label="最高分"
+                              align="right"
+                              className="pb-2.5 font-medium"
+                              sortKey="best_score"
+                              activeSortBy={learnerSort.sortBy}
+                              activeSortOrder={learnerSort.sortOrder}
+                              defaultSortOrder="desc"
+                              onSort={(key, order) =>
+                                setLearnerSort((prev) =>
+                                  toggleSortState(
+                                    prev,
+                                    key as "best_score",
+                                    order as SortOrder,
+                                  ),
+                                )
+                              }
+                            />
+                            <TableHeaderCell
+                              label="首→末涨分"
+                              align="right"
+                              className="pb-2.5 font-medium"
+                              sortKey="score_lift"
+                              activeSortBy={learnerSort.sortBy}
+                              activeSortOrder={learnerSort.sortOrder}
+                              defaultSortOrder="desc"
+                              onSort={(key, order) =>
+                                setLearnerSort((prev) =>
+                                  toggleSortState(
+                                    prev,
+                                    key as "score_lift",
+                                    order as SortOrder,
+                                  ),
+                                )
+                              }
+                            />
+                            <TableHeaderCell
+                              label="私教追问"
+                              align="right"
+                              className="pb-2.5 font-medium"
+                              sortKey="debrief_questions"
+                              activeSortBy={learnerSort.sortBy}
+                              activeSortOrder={learnerSort.sortOrder}
+                              defaultSortOrder="desc"
+                              onSort={(key, order) =>
+                                setLearnerSort((prev) =>
+                                  toggleSortState(
+                                    prev,
+                                    key as "debrief_questions",
+                                    order as SortOrder,
+                                  ),
+                                )
+                              }
+                            />
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {overview.top_learners.map((u) => (
+                          {sortedTopLearners.map((u) => (
                             <tr key={u.user_id}>
                               <td className="py-2.5">
                                 <div className="font-semibold">{u.username}</div>
@@ -939,6 +1238,32 @@ export default function KaratAdminCmsPage() {
               <option value="Do Not Pursue">Do Not Pursue</option>
             </select>
 
+            <select
+              value={modeFilter}
+              onChange={(e) => {
+                setModeFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部模式</option>
+              <option value="practice">备考训练 (Practice)</option>
+              <option value="exam">全真无字幕 (Exam)</option>
+            </select>
+
+            <select
+              value={redoFilter}
+              onChange={(e) => {
+                setRedoFilter(e.target.value as "" | "true" | "false");
+                setPage(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部考次</option>
+              <option value="true">仅 Redo 复考</option>
+              <option value="false">仅首次开考</option>
+            </select>
+
             <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 font-medium dark:border-slate-700 dark:bg-slate-800">
               <input
                 type="checkbox"
@@ -952,6 +1277,15 @@ export default function KaratAdminCmsPage() {
               <Filter size={14} className="text-amber-500" />
               仅看异常/摩擦场次
             </label>
+
+            <button
+              type="button"
+              onClick={resetSessionFilters}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <RotateCcw size={14} />
+              重置
+            </button>
           </div>
 
           {/* Sessions Table */}
@@ -961,34 +1295,299 @@ export default function KaratAdminCmsPage() {
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
                 正在加载场次列表...
               </div>
-            ) : !sessionsData || sessionsData.items.length === 0 ? (
-              <div className="py-16 text-center text-sm text-slate-400">
-                没有匹配筛选条件的 Karat 模拟考场次。
-              </div>
             ) : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
                       <tr>
-                        <th className="px-4 py-3 font-semibold">用户</th>
-                        <th className="px-4 py-3 font-semibold">
-                          题目 & 配置
-                        </th>
-                        <th className="px-4 py-3 font-semibold">阶段 / 进度</th>
-                        <th className="px-4 py-3 font-semibold">评级 & 得分</th>
-                        <th className="px-4 py-3 font-semibold">
-                          体验指标（延迟/轮次/沙箱）
-                        </th>
-                        <th className="px-4 py-3 font-semibold">摩擦标记</th>
-                        <th className="px-4 py-3 font-semibold">时间</th>
+                        <TableHeaderCell
+                          label="用户"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          sortKey="username"
+                          activeSortBy={sessionSort.sortBy}
+                          activeSortOrder={sessionSort.sortOrder}
+                          defaultSortOrder="asc"
+                          onSort={(key, order) => {
+                            setPage(1);
+                            setSessionSort((prev) =>
+                              toggleSortState(prev, key as "username", order),
+                            );
+                          }}
+                        />
+                        <TableHeaderCell
+                          label="题目 & 配置"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          filterActive={Boolean(
+                            domainFilter || langFilter || modeFilter || redoFilter,
+                          )}
+                          filterTitle="筛选题目与考试配置"
+                          onClearFilter={() => {
+                            setPage(1);
+                            setDomainFilter("");
+                            setLangFilter("");
+                            setModeFilter("");
+                            setRedoFilter("");
+                          }}
+                          renderFilter={() => (
+                            <div className="space-y-2.5">
+                              <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                                <span>岗位方向</span>
+                                <select
+                                  value={domainFilter}
+                                  onChange={(e) => {
+                                    setDomainFilter(e.target.value);
+                                    setPage(1);
+                                  }}
+                                  className={popoverInputClassName}
+                                >
+                                  <option value="">全部岗位方向</option>
+                                  {Object.entries(DOMAIN_LABELS).map(([k, v]) => (
+                                    <option key={k} value={k}>
+                                      {v}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                                <span>面试语言</span>
+                                <select
+                                  value={langFilter}
+                                  onChange={(e) => {
+                                    setLangFilter(e.target.value);
+                                    setPage(1);
+                                  }}
+                                  className={popoverInputClassName}
+                                >
+                                  <option value="">全部语言</option>
+                                  <option value="zh">全中文模拟</option>
+                                  <option value="en">全英文模拟</option>
+                                </select>
+                              </label>
+                              <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                                <span>模考模式</span>
+                                <select
+                                  value={modeFilter}
+                                  onChange={(e) => {
+                                    setModeFilter(e.target.value);
+                                    setPage(1);
+                                  }}
+                                  className={popoverInputClassName}
+                                >
+                                  <option value="">全部模式</option>
+                                  <option value="practice">备考训练 (Practice)</option>
+                                  <option value="exam">全真无字幕 (Exam)</option>
+                                </select>
+                              </label>
+                              <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                                <span>复考类型</span>
+                                <select
+                                  value={redoFilter}
+                                  onChange={(e) => {
+                                    setRedoFilter(
+                                      e.target.value as "" | "true" | "false",
+                                    );
+                                    setPage(1);
+                                  }}
+                                  className={popoverInputClassName}
+                                >
+                                  <option value="">全部考次</option>
+                                  <option value="true">仅 Redo 复考</option>
+                                  <option value="false">仅首次开考</option>
+                                </select>
+                              </label>
+                            </div>
+                          )}
+                        />
+                        <TableHeaderCell
+                          label="阶段 / 进度"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          sortKey="unlocked_part"
+                          activeSortBy={sessionSort.sortBy}
+                          activeSortOrder={sessionSort.sortOrder}
+                          defaultSortOrder="desc"
+                          sortTooltip="按解锁 Part 进度与耗时排序"
+                          onSort={(key, order) => {
+                            setPage(1);
+                            setSessionSort((prev) =>
+                              toggleSortState(
+                                prev,
+                                key as "unlocked_part",
+                                order,
+                              ),
+                            );
+                          }}
+                          filterActive={Boolean(phaseFilter)}
+                          filterTitle="筛选考试阶段"
+                          onClearFilter={() => {
+                            setPage(1);
+                            setPhaseFilter("");
+                          }}
+                          renderFilter={(close) => (
+                            <ColumnFilterOptionList
+                              value={phaseFilter}
+                              options={[
+                                { value: "", label: "全部阶段" },
+                                { value: "COMPLETED", label: "已完成 (COMPLETED)" },
+                                { value: "STALLED", label: "疑似停滞 (>90m)" },
+                                { value: "DISCUSSION", label: "技术问答 (DISCUSSION)" },
+                                { value: "CODING_P1", label: "编程 P1" },
+                                { value: "CODING_P2", label: "编程 P2" },
+                                { value: "CODING_P3", label: "编程 P3" },
+                                { value: "ABANDONED", label: "已放弃" },
+                              ]}
+                              onChange={(next) => {
+                                setPhaseFilter(next);
+                                setPage(1);
+                              }}
+                              onClose={close}
+                            />
+                          )}
+                        />
+                        <TableHeaderCell
+                          label="评级 & 得分"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          sortKey="overall_score"
+                          activeSortBy={sessionSort.sortBy}
+                          activeSortOrder={sessionSort.sortOrder}
+                          defaultSortOrder="desc"
+                          sortTooltip="按总得分排序（未评级排在最后）"
+                          onSort={(key, order) => {
+                            setPage(1);
+                            setSessionSort((prev) =>
+                              toggleSortState(
+                                prev,
+                                key as "overall_score",
+                                order,
+                              ),
+                            );
+                          }}
+                          filterActive={Boolean(recFilter)}
+                          filterTitle="筛选评级结果"
+                          onClearFilter={() => {
+                            setPage(1);
+                            setRecFilter("");
+                          }}
+                          renderFilter={(close) => (
+                            <ColumnFilterOptionList
+                              value={recFilter}
+                              options={[
+                                { value: "", label: "全部评级" },
+                                { value: "Fast Track", label: "Fast Track" },
+                                {
+                                  value: "Invite to Next Round",
+                                  label: "Invite to Next Round",
+                                },
+                                {
+                                  value: "Requires Further Review",
+                                  label: "Requires Further Review",
+                                },
+                                {
+                                  value: "Do Not Pursue",
+                                  label: "Do Not Pursue",
+                                },
+                              ]}
+                              onChange={(next) => {
+                                setRecFilter(next);
+                                setPage(1);
+                              }}
+                              onClose={close}
+                            />
+                          )}
+                        />
+                        <TableHeaderCell
+                          label="体验指标（延迟/轮次/沙箱）"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          sortKey="avg_latency_ms"
+                          activeSortBy={sessionSort.sortBy}
+                          activeSortOrder={sessionSort.sortOrder}
+                          defaultSortOrder="desc"
+                          sortTooltip="按平均 AI 响应延迟排序"
+                          onSort={(key, order) => {
+                            setPage(1);
+                            setSessionSort((prev) =>
+                              toggleSortState(
+                                prev,
+                                key as "avg_latency_ms",
+                                order,
+                              ),
+                            );
+                          }}
+                        />
+                        <TableHeaderCell
+                          label="摩擦标记"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          sortKey="friction_count"
+                          activeSortBy={sessionSort.sortBy}
+                          activeSortOrder={sessionSort.sortOrder}
+                          defaultSortOrder="desc"
+                          sortTooltip="按摩擦标记数量排序"
+                          onSort={(key, order) => {
+                            setPage(1);
+                            setSessionSort((prev) =>
+                              toggleSortState(
+                                prev,
+                                key as "friction_count",
+                                order,
+                              ),
+                            );
+                          }}
+                          filterActive={anomalyOnly}
+                          filterTitle="筛选异常场次"
+                          onClearFilter={() => {
+                            setPage(1);
+                            setAnomalyOnly(false);
+                          }}
+                          renderFilter={() => (
+                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={anomalyOnly}
+                                onChange={(e) => {
+                                  setAnomalyOnly(e.target.checked);
+                                  setPage(1);
+                                }}
+                                className="h-4 w-4 accent-teal-600"
+                              />
+                              仅看包含异常/摩擦标记的场次
+                            </label>
+                          )}
+                        />
+                        <TableHeaderCell
+                          label="时间"
+                          className="whitespace-nowrap px-4 py-3 font-semibold"
+                          sortKey="created_at"
+                          activeSortBy={sessionSort.sortBy}
+                          activeSortOrder={sessionSort.sortOrder}
+                          defaultSortOrder="desc"
+                          onSort={(key, order) => {
+                            setPage(1);
+                            setSessionSort((prev) =>
+                              toggleSortState(
+                                prev,
+                                key as "created_at",
+                                order,
+                              ),
+                            );
+                          }}
+                        />
                         <th className="px-4 py-3 text-right font-semibold">
                           操作
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {sessionsData.items.map((item: KaratAdminSessionItem) => (
+                      {!sessionsData || sessionsData.items.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            className="py-16 text-center text-sm text-slate-400"
+                          >
+                            没有匹配筛选条件的 Karat 模拟考场次。
+                          </td>
+                        </tr>
+                      ) : (
+                        sessionsData.items.map((item: KaratAdminSessionItem) => (
                         <tr
                           key={item.session_uid}
                           className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
@@ -1107,37 +1706,40 @@ export default function KaratAdminCmsPage() {
                             </button>
                           </td>
                         </tr>
-                      ))}
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
 
                 {/* Pagination */}
-                <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
-                  <span className="text-slate-500">
-                    共 {sessionsData.pagination.total} 场 · 第{" "}
-                    {sessionsData.pagination.page} /{" "}
-                    {sessionsData.pagination.total_pages} 页
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
-                    >
-                      上一页
-                    </button>
-                    <button
-                      type="button"
-                      disabled={page >= sessionsData.pagination.total_pages}
-                      onClick={() => setPage((p) => p + 1)}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
-                    >
-                      下一页
-                    </button>
+                {sessionsData && (
+                  <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+                    <span className="text-slate-500">
+                      共 {sessionsData.pagination.total} 场 · 第{" "}
+                      {sessionsData.pagination.page} /{" "}
+                      {sessionsData.pagination.total_pages} 页
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
+                      >
+                        上一页
+                      </button>
+                      <button
+                        type="button"
+                        disabled={page >= sessionsData.pagination.total_pages}
+                        onClick={() => setPage((p) => p + 1)}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
+                      >
+                        下一页
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             )}
           </div>
@@ -1148,36 +1750,292 @@ export default function KaratAdminCmsPage() {
       {/* VIEW 3: QUESTION BANK ANALYTICS & STATUS CONTROL                       */}
       {/* ===================================================================== */}
       {mainTab === "bank" && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          {loadingBank && questionSets.length === 0 ? (
-            <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
-              <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
-              正在加载 Karat 题库健康度...
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="relative min-w-[220px] flex-1">
+              <Search
+                size={15}
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={bankKeyword}
+                onChange={(e) => setBankKeyword(e.target.value)}
+                placeholder="搜索题组名称、Slug 或创建者..."
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 dark:border-slate-700 dark:bg-slate-800"
+              />
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">题组名称</th>
-                    <th className="px-4 py-3 font-semibold">方向 / 职级</th>
-                    <th className="px-4 py-3 font-semibold">来源</th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      使用场次
-                    </th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      完考率
-                    </th>
-                    <th className="px-4 py-3 text-right font-semibold">均分</th>
-                    <th className="px-4 py-3 text-right font-semibold">
-                      均 Hint / 解锁 Part
-                    </th>
-                    <th className="px-4 py-3 font-semibold">状态</th>
-                    <th className="px-4 py-3 text-right font-semibold">管理</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {questionSets.map((q) => (
+
+            <select
+              value={bankDomainFilter}
+              onChange={(e) => setBankDomainFilter(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部方向</option>
+              {Object.entries(DOMAIN_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={bankLevelFilter}
+              onChange={(e) => setBankLevelFilter(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部职级</option>
+              {availableBankLevels.map((lv) => (
+                <option key={lv} value={lv}>
+                  {lv.toUpperCase()}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={bankSourceFilter}
+              onChange={(e) =>
+                setBankSourceFilter(e.target.value as "" | "seeded" | "custom")
+              }
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部来源</option>
+              <option value="seeded">内置双语题库</option>
+              <option value="custom">AI 定制</option>
+            </select>
+
+            <select
+              value={bankStatusFilter}
+              onChange={(e) => setBankStatusFilter(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">全部状态</option>
+              {availableBankStatuses.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={resetBankFilters}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <RotateCcw size={14} />
+              重置
+            </button>
+
+            <span className="ml-auto text-xs text-slate-400">
+              显示 {filteredQuestionSets.length} / {questionSets.length} 套题组
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            {loadingBank && questionSets.length === 0 ? (
+              <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
+                <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
+                正在加载 Karat 题库健康度...
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+                    <tr>
+                      <TableHeaderCell
+                        label="题组名称"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        sortKey="title"
+                        activeSortBy={bankSort.sortBy}
+                        activeSortOrder={bankSort.sortOrder}
+                        defaultSortOrder="asc"
+                        onSort={(key, order) =>
+                          setBankSort((prev) =>
+                            toggleSortState(prev, key as "title", order),
+                          )
+                        }
+                      />
+                      <TableHeaderCell
+                        label="方向 / 职级"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        sortKey="domain"
+                        activeSortBy={bankSort.sortBy}
+                        activeSortOrder={bankSort.sortOrder}
+                        defaultSortOrder="asc"
+                        onSort={(key, order) =>
+                          setBankSort((prev) =>
+                            toggleSortState(prev, key as "domain", order),
+                          )
+                        }
+                        filterActive={Boolean(
+                          bankDomainFilter || bankLevelFilter,
+                        )}
+                        filterTitle="筛选方向与职级"
+                        onClearFilter={() => {
+                          setBankDomainFilter("");
+                          setBankLevelFilter("");
+                        }}
+                        renderFilter={() => (
+                          <div className="space-y-2.5">
+                            <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                              <span>岗位方向</span>
+                              <select
+                                value={bankDomainFilter}
+                                onChange={(e) =>
+                                  setBankDomainFilter(e.target.value)
+                                }
+                                className={popoverInputClassName}
+                              >
+                                <option value="">全部方向</option>
+                                {Object.entries(DOMAIN_LABELS).map(([k, v]) => (
+                                  <option key={k} value={k}>
+                                    {v}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                              <span>职级</span>
+                              <select
+                                value={bankLevelFilter}
+                                onChange={(e) =>
+                                  setBankLevelFilter(e.target.value)
+                                }
+                                className={popoverInputClassName}
+                              >
+                                <option value="">全部职级</option>
+                                {availableBankLevels.map((lv) => (
+                                  <option key={lv} value={lv}>
+                                    {lv.toUpperCase()}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        )}
+                      />
+                      <TableHeaderCell
+                        label="来源"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        filterActive={Boolean(bankSourceFilter)}
+                        filterTitle="筛选题组来源"
+                        onClearFilter={() => setBankSourceFilter("")}
+                        renderFilter={(close) => (
+                          <ColumnFilterOptionList<"" | "seeded" | "custom">
+                            value={bankSourceFilter}
+                            options={[
+                              { value: "", label: "全部来源" },
+                              { value: "seeded", label: "内置双语题库" },
+                              { value: "custom", label: "AI 定制" },
+                            ]}
+                            onChange={setBankSourceFilter}
+                            onClose={close}
+                          />
+                        )}
+                      />
+                      <TableHeaderCell
+                        label="使用场次"
+                        align="right"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        sortKey="sessions_count"
+                        activeSortBy={bankSort.sortBy}
+                        activeSortOrder={bankSort.sortOrder}
+                        defaultSortOrder="desc"
+                        onSort={(key, order) =>
+                          setBankSort((prev) =>
+                            toggleSortState(
+                              prev,
+                              key as "sessions_count",
+                              order,
+                            ),
+                          )
+                        }
+                      />
+                      <TableHeaderCell
+                        label="完考率"
+                        align="right"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        sortKey="completion_rate"
+                        activeSortBy={bankSort.sortBy}
+                        activeSortOrder={bankSort.sortOrder}
+                        defaultSortOrder="desc"
+                        onSort={(key, order) =>
+                          setBankSort((prev) =>
+                            toggleSortState(
+                              prev,
+                              key as "completion_rate",
+                              order,
+                            ),
+                          )
+                        }
+                      />
+                      <TableHeaderCell
+                        label="均分"
+                        align="right"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        sortKey="avg_score"
+                        activeSortBy={bankSort.sortBy}
+                        activeSortOrder={bankSort.sortOrder}
+                        defaultSortOrder="desc"
+                        onSort={(key, order) =>
+                          setBankSort((prev) =>
+                            toggleSortState(prev, key as "avg_score", order),
+                          )
+                        }
+                      />
+                      <TableHeaderCell
+                        label="均 Hint / 解锁 Part"
+                        align="right"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        sortKey="avg_hints"
+                        activeSortBy={bankSort.sortBy}
+                        activeSortOrder={bankSort.sortOrder}
+                        defaultSortOrder="desc"
+                        sortTooltip="按平均 Hint 次数排序"
+                        onSort={(key, order) =>
+                          setBankSort((prev) =>
+                            toggleSortState(prev, key as "avg_hints", order),
+                          )
+                        }
+                      />
+                      <TableHeaderCell
+                        label="状态"
+                        className="whitespace-nowrap px-4 py-3 font-semibold"
+                        filterActive={Boolean(bankStatusFilter)}
+                        filterTitle="筛选题组状态"
+                        onClearFilter={() => setBankStatusFilter("")}
+                        renderFilter={(close) => (
+                          <ColumnFilterOptionList
+                            value={bankStatusFilter}
+                            options={[
+                              { value: "", label: "全部状态" },
+                              ...availableBankStatuses.map((st) => ({
+                                value: st,
+                                label: st,
+                              })),
+                            ]}
+                            onChange={setBankStatusFilter}
+                            onClose={close}
+                          />
+                        )}
+                      />
+                      <th className="px-4 py-3 text-right font-semibold">
+                        管理
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredQuestionSets.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={9}
+                          className="py-16 text-center text-sm text-slate-400"
+                        >
+                          没有匹配筛选条件的题组。
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredQuestionSets.map((q) => (
                     <tr
                       key={q.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
@@ -1249,11 +2107,13 @@ export default function KaratAdminCmsPage() {
                         </button>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

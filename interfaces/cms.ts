@@ -1,5 +1,42 @@
 export type AdminTabId = "users" | "wallets" | "creditLogs" | "tokenRecords";
 
+export type SortOrder = "asc" | "desc";
+
+export type UserSortBy =
+  | "created_at"
+  | "wallet_total_credits"
+  | "total_token_count"
+  | "username";
+
+export type WalletSortBy =
+  | "created_at"
+  | "username"
+  | "free_credits"
+  | "paid_credits"
+  | "total_credits"
+  | "last_reset_date";
+
+export type CreditLogSortBy =
+  | "created_at"
+  | "amount"
+  | "balance_after"
+  | "username";
+
+export type TokenRecordSortBy =
+  | "created_at"
+  | "token_count"
+  | "model"
+  | "username";
+
+export type AdminSortBy =
+  | UserSortBy
+  | WalletSortBy
+  | CreditLogSortBy
+  | TokenRecordSortBy
+  | "";
+
+export type CreditAmountDirection = "all" | "positive" | "negative";
+
 export type FilterBoolean = "all" | "true" | "false";
 
 export type CreditType = "FREE" | "PAID";
@@ -122,11 +159,18 @@ export interface UserFilters {
   isStaff: FilterBoolean;
   isSuperuser: FilterBoolean;
   canUseKaratAutopilot: FilterBoolean;
+  startAt: string;
+  endAt: string;
+  minCredits: string;
+  maxCredits: string;
 }
 
 export interface WalletFilters {
   keyword: string;
   onlyWithWallet: boolean;
+  hasPaidCredits: FilterBoolean;
+  minTotalCredits: string;
+  maxTotalCredits: string;
 }
 
 export interface CreditLogFilters {
@@ -134,6 +178,7 @@ export interface CreditLogFilters {
   userId: string;
   creditType: "all" | CreditType;
   actionType: "all" | ActionType;
+  amountDirection: CreditAmountDirection;
   startAt: string;
   endAt: string;
 }
@@ -142,6 +187,10 @@ export interface TokenRecordFilters {
   keyword: string;
   userId: string;
   model: string;
+  requestPath: string;
+  ip: string;
+  minTokens: string;
+  maxTokens: string;
   startAt: string;
   endAt: string;
 }

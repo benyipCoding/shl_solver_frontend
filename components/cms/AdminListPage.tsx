@@ -21,6 +21,7 @@ import {
   deductAdminWallet,
 } from "./api";
 import type {
+  AdminSortBy,
   AdminTabId,
   AdminUserSummary,
   AdminUserDetail,
@@ -31,12 +32,14 @@ import type {
   AdminDetailState,
   AdminUserUpdateRequest,
   CreditType,
+  SortOrder,
 } from "@/interfaces/cms";
 import { formatNumber } from "./format";
+import { toggleSortState } from "./table-utils";
 
 import {
   DEFAULT_CMS_FILTERS as defaultFilters,
-  DEFAULT_CMS_VIEW,
+  getDefaultCmsView,
   loadCmsList,
   type CmsListItem as Item,
 } from "./list-data";
@@ -59,7 +62,9 @@ export default function AdminListPage({ tab }: { tab: AdminTabId }) {
   const { customFetch } = useFetch();
   const store = useCmsStore();
   const resource = useCmsResource<AdminListResponse<Item>>(tab);
-  const [view, setView] = useState(() => store.getView(tab, DEFAULT_CMS_VIEW));
+  const [view, setView] = useState(() =>
+    store.getView(tab, getDefaultCmsView(tab)),
+  );
   const query = JSON.stringify(view);
   const lastFilters = useRef(view.filters);
   const [detail, setDetail] = useState<AdminDetailState>(emptyDetail);
@@ -110,6 +115,29 @@ export default function AdminListPage({ tab }: { tab: AdminTabId }) {
   };
   const changeFilters = (updates: Partial<Filters>) =>
     changeView({ ...view, page: 1, filters: { ...view.filters, ...updates } });
+  const changeSort = (sortKey: string, defaultOrder: SortOrder) => {
+    const nextSort = toggleSortState(
+      { sortBy: view.sortBy, sortOrder: view.sortOrder },
+      sortKey as AdminSortBy,
+      defaultOrder,
+    );
+    changeView({
+      ...view,
+      page: 1,
+      sortBy: nextSort.sortBy,
+      sortOrder: nextSort.sortOrder,
+    });
+  };
+  const setSortDirect = (sortBy: AdminSortBy, sortOrder: SortOrder) =>
+    changeView({ ...view, page: 1, sortBy, sortOrder });
+  const resetView = () => {
+    const defaults = getDefaultCmsView(tab);
+    changeView({
+      ...defaults,
+      filters: defaultFilters,
+      pageSize: view.pageSize,
+    });
+  };
   const closeDetail = () => {
     detailSequence.current += 1;
     setDetail(emptyDetail);
@@ -232,9 +260,7 @@ export default function AdminListPage({ tab }: { tab: AdminTabId }) {
           changeView({ ...view, pageSize, page: 1 })
         }
         onRefresh={() => void load(true)}
-        onReset={() =>
-          changeView({ ...view, filters: defaultFilters, page: 1 })
-        }
+        onReset={resetView}
       />
       {loading && (
         <LoadingNotice>
@@ -262,10 +288,16 @@ export default function AdminListPage({ tab }: { tab: AdminTabId }) {
               ? (data?.items as AdminTokenRecordItem[])
               : undefined
           }
+          filters={view.filters}
+          sortBy={view.sortBy}
+          sortOrder={view.sortOrder}
           pagination={data?.pagination ?? EMPTY_PAGINATION}
           loading={loading}
           error={resource.error}
           selectedDetailId={detail.id}
+          onFiltersChange={changeFilters}
+          onSortChange={changeSort}
+          onSetSort={setSortDirect}
           onSelectRow={(id) => void openDetail(id)}
           onEditUser={edit}
           onRechargeWallet={recharge}

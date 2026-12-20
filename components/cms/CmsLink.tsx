@@ -14,7 +14,7 @@ import {
 } from "react";
 import { useFetch } from "@/context/FetchContext";
 import type { CmsStore } from "./data-store";
-import { CMS_LIST_ROUTES, DEFAULT_CMS_VIEW, loadCmsList } from "./list-data";
+import { CMS_LIST_ROUTES, getDefaultCmsView, loadCmsList } from "./list-data";
 import LoadingNotice from "./LoadingNotice";
 
 const NavigationContext = createContext<((href: string) => void) | null>(null);
@@ -62,7 +62,7 @@ export function CmsNavigationProvider({
           store,
           customFetch,
           tab,
-          store.getView(tab, DEFAULT_CMS_VIEW),
+          store.getView(tab, getDefaultCmsView(tab)),
         );
       }
       if (request !== sequence.current) return;

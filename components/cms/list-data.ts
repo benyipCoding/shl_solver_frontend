@@ -1,13 +1,16 @@
 import type {
   AdminTabId,
   AdminListResponse,
+  AdminSortBy,
   AdminUserSummary,
   AdminWalletSummary,
   AdminCreditLogItem,
   AdminTokenRecordItem,
   CmsFetcher,
+  SortOrder,
 } from "@/interfaces/cms";
 import {
+  DEFAULT_CMS_SORTS,
   DEFAULT_USER_FILTERS,
   DEFAULT_WALLET_FILTERS,
   DEFAULT_CREDIT_LOG_FILTERS,
@@ -27,12 +30,27 @@ export const DEFAULT_CMS_FILTERS = {
   ...DEFAULT_CREDIT_LOG_FILTERS,
   ...DEFAULT_TOKEN_RECORD_FILTERS,
 };
-export const DEFAULT_CMS_VIEW = {
-  filters: DEFAULT_CMS_FILTERS,
-  page: 1,
-  pageSize: 20,
-};
-export type CmsListView = typeof DEFAULT_CMS_VIEW;
+
+export interface CmsListView {
+  filters: typeof DEFAULT_CMS_FILTERS;
+  page: number;
+  pageSize: number;
+  sortBy: AdminSortBy;
+  sortOrder: SortOrder;
+}
+
+export function getDefaultCmsView(tab: AdminTabId): CmsListView {
+  return {
+    filters: DEFAULT_CMS_FILTERS,
+    page: 1,
+    pageSize: 20,
+    sortBy: DEFAULT_CMS_SORTS[tab].sortBy,
+    sortOrder: DEFAULT_CMS_SORTS[tab].sortOrder,
+  };
+}
+
+export const DEFAULT_CMS_VIEW: CmsListView = getDefaultCmsView("users");
+
 export type CmsListItem =
   | AdminUserSummary
   | AdminWalletSummary
@@ -62,7 +80,11 @@ export function loadCmsList(
   return store.load<AdminListResponse<CmsListItem>>(
     tab,
     JSON.stringify(view),
-    () => loaders[tab](fetcher, view.page, view.pageSize, view.filters),
+    () =>
+      loaders[tab](fetcher, view.page, view.pageSize, view.filters, {
+        sortBy: view.sortBy,
+        sortOrder: view.sortOrder,
+      }),
     force,
   );
 }

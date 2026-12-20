@@ -1,7 +1,10 @@
 import { Activity, ScrollText, Users, Wallet } from "lucide-react";
 import {
+  AdminSortBy,
+  AdminTabId,
   CreditLogFilters,
   PaginationMeta,
+  SortOrder,
   TokenRecordFilters,
   UserFilters,
   WalletFilters,
@@ -47,11 +50,18 @@ export const DEFAULT_USER_FILTERS: UserFilters = {
   isStaff: "all",
   isSuperuser: "all",
   canUseKaratAutopilot: "all",
+  startAt: "",
+  endAt: "",
+  minCredits: "",
+  maxCredits: "",
 };
 
 export const DEFAULT_WALLET_FILTERS: WalletFilters = {
   keyword: "",
   onlyWithWallet: false,
+  hasPaidCredits: "all",
+  minTotalCredits: "",
+  maxTotalCredits: "",
 };
 
 export const DEFAULT_CREDIT_LOG_FILTERS: CreditLogFilters = {
@@ -59,6 +69,7 @@ export const DEFAULT_CREDIT_LOG_FILTERS: CreditLogFilters = {
   userId: "",
   creditType: "all",
   actionType: "all",
+  amountDirection: "all",
   startAt: "",
   endAt: "",
 };
@@ -67,8 +78,22 @@ export const DEFAULT_TOKEN_RECORD_FILTERS: TokenRecordFilters = {
   keyword: "",
   userId: "",
   model: "",
+  requestPath: "",
+  ip: "",
+  minTokens: "",
+  maxTokens: "",
   startAt: "",
   endAt: "",
+};
+
+export const DEFAULT_CMS_SORTS: Record<
+  AdminTabId,
+  { sortBy: AdminSortBy; sortOrder: SortOrder }
+> = {
+  users: { sortBy: "created_at", sortOrder: "desc" },
+  wallets: { sortBy: "", sortOrder: "desc" },
+  creditLogs: { sortBy: "created_at", sortOrder: "desc" },
+  tokenRecords: { sortBy: "created_at", sortOrder: "desc" },
 };
 
 export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
