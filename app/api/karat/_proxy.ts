@@ -10,7 +10,7 @@ export function getBackendBaseUrl(): string | null {
 }
 
 export async function proxyKaratJson(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   backendPath: string,
   body?: unknown,
   timeout = 30000
@@ -19,7 +19,9 @@ export async function proxyKaratJson(
     const res =
       method === "GET"
         ? await apiClient.get(backendPath, { timeout }).then((r) => r.data)
-        : await apiClient.post(backendPath, body ?? {}, { timeout }).then((r) => r.data);
+        : method === "DELETE"
+          ? await apiClient.delete(backendPath, { timeout }).then((r) => r.data)
+          : await apiClient.post(backendPath, body ?? {}, { timeout }).then((r) => r.data);
 
     if (res && typeof res === "object" && "code" in res) {
       if (res.code === 202) {

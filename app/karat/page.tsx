@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  Trash2,
   Wand2,
 } from "lucide-react";
 
@@ -104,6 +105,7 @@ export default function KaratLobbyPage() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [generatingSet, setGeneratingSet] = useState(false);
+  const [deletingUid, setDeletingUid] = useState<string | null>(null);
 
   // Selected Exam Settings
   const [domain, setDomain] = useState<KaratDomain>("backend");
@@ -196,6 +198,36 @@ export default function KaratLobbyPage() {
     const dom = options?.domains.find((d) => d.key === nextDomain);
     if (dom) {
       setLanguage(dom.default_language);
+    }
+  };
+
+  const handleDeleteHistoryItem = async (item: KaratHistoryItem) => {
+    if (deletingUid) return;
+    const confirmed = window.confirm(
+      `确定删除「${item.question_title}」这条模拟考记录吗？\n\n删除后将从你的记录列表移除，且「自动匹配未刷套题」可再次抽中这套题。`
+    );
+    if (!confirmed) return;
+
+    setDeletingUid(item.session_uid);
+    try {
+      const res = await customFetch(
+        `/api/karat/sessions/${item.session_uid}`,
+        { method: "DELETE" },
+        true
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "删除模拟考记录失败");
+        return;
+      }
+      setHistory((prev) =>
+        prev.filter((h) => h.session_uid !== item.session_uid)
+      );
+      toast.success("已删除模拟考记录");
+    } catch {
+      toast.error("删除请求异常");
+    } finally {
+      setDeletingUid(null);
     }
   };
 
@@ -1103,6 +1135,25 @@ export default function KaratLobbyPage() {
                                       </button>
                                     </>
                                   )}
+                                  <KaratTooltip
+                                    content="删除此条记录（删除后「自动匹配未刷套题」可再次抽中这套题）"
+                                    placement="top"
+                                    delayMs={100}
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-label={`删除 ${item.question_title}`}
+                                      disabled={deletingUid === item.session_uid}
+                                      onClick={() => handleDeleteHistoryItem(item)}
+                                      className="p-1.5 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 transition"
+                                    >
+                                      {deletingUid === item.session_uid ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Trash2 className="w-4 h-4" />
+                                      )}
+                                    </button>
+                                  </KaratTooltip>
                                 </div>
                               </div>
                             </div>
