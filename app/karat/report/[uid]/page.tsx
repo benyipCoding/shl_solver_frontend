@@ -464,6 +464,12 @@ export default function KaratReportPage() {
                   用时 {formatDuration(report.duration_used_seconds)} · Hint ×
                   {report.hint_count}
                 </span>
+                {(report.ai_assist_count ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-sm font-semibold">
+                    <Bot className="w-4 h-4" />
+                    含 AI 辅助作答 ×{report.ai_assist_count}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {tier.desc}
@@ -1266,14 +1272,29 @@ export default function KaratReportPage() {
                       : "bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-500/30 ml-6"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-sm text-slate-500 mb-1.5">
-                    <span className="font-semibold">
-                      {turn.role === "interviewer"
-                        ? "Karat Interview Engineer"
-                        : "Candidate (You)"}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500 mb-1.5">
+                    <span className="flex flex-wrap items-center gap-2 font-semibold">
+                      <span>
+                        {turn.role === "interviewer"
+                          ? "Karat Interview Engineer"
+                          : "Candidate (You)"}
+                      </span>
                       {turn.hint_level > 0 && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-sm">
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-sm">
                           Hint Level {turn.hint_level}
+                        </span>
+                      )}
+                      {turn.ai_assisted && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-sm font-semibold">
+                          <Bot className="w-3.5 h-3.5" />
+                          AI辅助
+                          {turn.ai_assist_quality === "correct"
+                            ? " · 正确参考"
+                            : turn.ai_assist_quality === "partial"
+                              ? " · 部分正确"
+                              : turn.ai_assist_quality === "wrong"
+                                ? " · 错误/卡壳"
+                                : ""}
                         </span>
                       )}
                     </span>

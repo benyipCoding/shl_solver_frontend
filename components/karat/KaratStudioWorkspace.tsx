@@ -28,14 +28,12 @@ import {
   Rocket,
   RotateCcw,
   Send,
-  ShieldAlert,
   Sparkles,
   Square,
   Terminal,
   Volume2,
   VolumeX,
   XCircle,
-  Zap,
 } from "lucide-react";
 
 import { useFetch } from "@/context/FetchContext";
@@ -83,6 +81,13 @@ function formatClock(seconds: number): string {
   const mins = Math.floor(s / 60);
   const secs = s % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatAiAssistQuality(quality?: string | null): string {
+  if (quality === "correct") return "正确参考";
+  if (quality === "partial") return "部分正确";
+  if (quality === "wrong") return "错误/卡壳";
+  return "";
 }
 
 function monacoLanguage(lang: string): string {
@@ -171,14 +176,20 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   const [isFinishing, setIsFinishing] = useState(false);
   const [evalMessage, setEvalMessage] = useState<string>("");
 
-  // Role-gated QA Autopilot ("直通车模式") states — verified server-side via /api/user/me
-  const [canUseAutopilot, setCanUseAutopilot] = useState<boolean>(false);
+  // Open AI-Assisted Practice ("AI辅助答题") states — all generated answers/code are tagged for audit
   const [autopilotOpen, setAutopilotOpen] = useState<boolean>(false);
   const [autopilotQuality, setAutopilotQuality] =
     useState<KaratAutopilotQuality>("correct");
   const [autopilotBusy, setAutopilotBusy] = useState<
     null | "answer_send" | "answer_fill" | "code_fill" | "code_run"
   >(null);
+  const pendingAiAssistRef = useRef<{
+    text: string;
+    quality: KaratAutopilotQuality;
+  } | null>(null);
+  const aiCodeQualityByPartRef = useRef<Record<string, KaratAutopilotQuality>>(
+    {}
+  );
 
   const abortRef = useRef<AbortController | null>(null);
   const lastCandidateSpeechAtRef = useRef<number>(Date.now());
@@ -237,26 +248,6 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       // Ignore storage access errors in private mode
     }
   }, []);
-
-  // Verify real autopilot permission (is_superuser or can_use_karat_autopilot) from backend
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const res = await customFetch("/api/user/me", {}, false);
-        if (!res.ok || !active) return;
-        const json = await res.json();
-        const me = json?.data ?? json;
-        const allowed = Boolean(me?.is_superuser || me?.can_use_karat_autopilot);
-        if (active) setCanUseAutopilot(allowed);
-      } catch {
-        // Unauthorized or unverified: keep strictly hidden
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [customFetch]);
 
   const updateConsoleRatio = useCallback((nextRatio: number) => {
     const clamped = Math.max(14, Math.min(76, Math.round(nextRatio * 10) / 10));
@@ -401,6 +392,11 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           text: String(data.text || ""),
           hint_level: 0,
           elapsed_seconds: Number(data.elapsed_seconds || 0),
+          ai_assisted: Boolean(data.ai_assisted),
+          ai_assist_quality:
+            typeof data.ai_assist_quality === "string"
+              ? data.ai_assist_quality
+              : null,
         };
         setTranscript((prev) => [...prev, turn]);
         setAiStatus("thinking");
@@ -528,7 +524,12 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   );
 
   const sendCandidateTurn = useCallback(
-    async (payload: { audio?: RecordedAudioResult; text?: string }) => {
+    async (payload: {
+      audio?: RecordedAudioResult;
+      text?: string;
+      aiAssisted?: boolean;
+      aiAssistQuality?: KaratAutopilotQuality;
+    }) => {
       if (abortRef.current) abortRef.current.abort();
       stopAll();
       const ctrl = new AbortController();
@@ -547,6 +548,12 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       }
       if (payload.text) {
         form.append("text", payload.text);
+      }
+      if (payload.aiAssisted) {
+        form.append("ai_assisted", "true");
+        if (payload.aiAssistQuality) {
+          form.append("ai_assist_quality", payload.aiAssistQuality);
+        }
       }
       form.append("code", codeByPartRef.current[String(activePartTab)] || "");
       form.append("language", language);
@@ -760,6 +767,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
   const handleResetStarterCode = () => {
     if (!activePartObj?.starter_code?.[language]) return;
+    delete aiCodeQualityByPartRef.current[String(activePartTab)];
     setCodeByPart((prev) => ({
       ...prev,
       [String(activePartTab)]: activePartObj.starter_code[language],
@@ -771,6 +779,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     lastCandidateSpeechAtRef.current = Date.now();
     setIsRunningCode(true);
     setConsoleTab("output");
+    const aiCodeQuality = aiCodeQualityByPartRef.current[String(activePartTab)];
     try {
       const res = await customFetch(
         `/api/karat/sessions/${session.session_uid}/run`,
@@ -782,6 +791,8 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             language,
             code: currentCode,
             elapsed_seconds: elapsedSec,
+            ai_assisted: Boolean(aiCodeQuality),
+            ai_assist_quality: aiCodeQuality || null,
           }),
         },
         true
@@ -799,9 +810,14 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     }
   };
 
-  const handleSubmitVisibleTests = async (overrideCode?: string) => {
+  const handleSubmitVisibleTests = async (
+    overrideCode?: string,
+    overrideAiQuality?: KaratAutopilotQuality
+  ) => {
     const codeToSubmit =
       typeof overrideCode === "string" ? overrideCode : currentCode;
+    const aiCodeQuality =
+      overrideAiQuality || aiCodeQualityByPartRef.current[String(activePartTab)];
     lastCandidateSpeechAtRef.current = Date.now();
     setIsSubmittingTests(true);
     setConsoleTab("tests");
@@ -816,6 +832,8 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             language,
             code: codeToSubmit,
             elapsed_seconds: elapsedSec,
+            ai_assisted: Boolean(aiCodeQuality),
+            ai_assist_quality: aiCodeQuality || null,
           }),
         },
         true
@@ -865,14 +883,14 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     );
     const data = await res.json();
     if (!res.ok) {
-      toast.error(data.error || data.message || "超管直通车生成失败");
+      toast.error(data.error || data.message || "AI 辅助答题生成失败");
       return null;
     }
     return data as KaratAdminAutopilotResponse;
   };
 
   const handleAutopilotAnswer = async (autoSend: boolean) => {
-    if (!canUseAutopilot || autopilotBusy) return;
+    if (autopilotBusy) return;
     if (autoSend && (aiStatus === "transcribing" || aiStatus === "thinking")) {
       return;
     }
@@ -884,28 +902,38 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       const result = await requestAdminAutopilot("answer");
       if (!result?.answer_text) return;
       if (result.explanation) {
-        toast(result.explanation, { icon: "⚡" });
+        toast(`${result.explanation}（已记 AI 标记）`, { icon: "🤖" });
       }
       if (autoSend) {
+        pendingAiAssistRef.current = null;
         setTextInput("");
-        await sendCandidateTurn({ text: result.answer_text });
+        await sendCandidateTurn({
+          text: result.answer_text,
+          aiAssisted: true,
+          aiAssistQuality: result.quality,
+        });
       } else {
+        pendingAiAssistRef.current = {
+          text: result.answer_text,
+          quality: result.quality,
+        };
         setTextInput(result.answer_text);
       }
     } catch {
-      toast.error("AI 代答请求异常");
+      toast.error("AI 辅助答题请求异常");
     } finally {
       setAutopilotBusy(null);
     }
   };
 
   const handleAutopilotCode = async (autoRunTests: boolean) => {
-    if (!canUseAutopilot || autopilotBusy || session.unlocked_part < 1) return;
+    if (autopilotBusy || session.unlocked_part < 1) return;
     setAutopilotBusy(autoRunTests ? "code_run" : "code_fill");
     try {
       const result = await requestAdminAutopilot("code");
       if (!result?.code) return;
       const partKey = String(activePartTab);
+      aiCodeQualityByPartRef.current[partKey] = result.quality;
       codeByPartRef.current = {
         ...codeByPartRef.current,
         [partKey]: result.code,
@@ -915,21 +943,22 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
         [partKey]: result.code!,
       }));
       toast(
-        result.explanation ||
-          `已填入 Part ${activePartTab}（${
-            autopilotQuality === "correct"
-              ? "正确"
-              : autopilotQuality === "partial"
-                ? "部分正确"
-                : "错误/不会"
-          }）代码`,
-        { icon: "💻" }
+        result.explanation
+          ? `${result.explanation}（已记 AI 代码标记）`
+          : `已填入 Part ${activePartTab}（${
+              autopilotQuality === "correct"
+                ? "正确"
+                : autopilotQuality === "partial"
+                  ? "部分正确"
+                  : "错误/不会"
+            }）AI 参考代码`,
+        { icon: "🤖" }
       );
       if (autoRunTests) {
-        await handleSubmitVisibleTests(result.code);
+        await handleSubmitVisibleTests(result.code, result.quality);
       }
     } catch {
-      toast.error("AI 代写代码请求异常");
+      toast.error("AI 参考代码生成异常");
     } finally {
       setAutopilotBusy(null);
     }
@@ -1013,7 +1042,17 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     const msg = textInput.trim();
     if (!msg) return;
     setTextInput("");
-    sendCandidateTurn({ text: msg });
+    const pending = pendingAiAssistRef.current;
+    pendingAiAssistRef.current = null;
+    if (pending) {
+      sendCandidateTurn({
+        text: msg,
+        aiAssisted: true,
+        aiAssistQuality: pending.quality,
+      });
+    } else {
+      sendCandidateTurn({ text: msg });
+    }
   };
 
   const isExamMode = session.mode === "exam";
@@ -1138,21 +1177,19 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             {formatClock(remainingSec)}
           </div>
 
-          {canUseAutopilot && (
-            <button
-              type="button"
-              onClick={() => setAutopilotOpen((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-lg text-sm font-semibold border flex items-center gap-1.5 transition ${
-                autopilotOpen
-                  ? "bg-amber-500 text-slate-950 border-amber-400 shadow-sm shadow-amber-500/30"
-                  : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
-              }`}
-              title="已授权测试账号可见：开启直通车测试条，一键让 AI 按正确/部分正确/错误三档代答和代写代码"
-            >
-              <Zap className="w-3.5 h-3.5" />
-              测试直通车
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setAutopilotOpen((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg text-sm font-semibold border flex items-center gap-1.5 transition ${
+              autopilotOpen
+                ? "bg-amber-500 text-slate-950 border-amber-400 shadow-sm shadow-amber-500/30"
+                : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
+            }`}
+            title="练习卡壳时可开启 AI 辅助答题生成参考回复或参考代码（所有 AI 生成内容都会自动打上 AI 标记用于复盘与审计）"
+          >
+            <Bot className="w-4 h-4" />
+            AI辅助答题
+          </button>
 
           <button
             onClick={() => sendProactiveEvent("REQUEST_HINT")}
@@ -1452,13 +1489,30 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                                   : "bg-indigo-950/50 border border-indigo-500/30 text-indigo-100 ml-6"
                               }`}
                             >
-                              <div className="flex items-center justify-between text-sm uppercase tracking-wide mb-1 opacity-70">
-                                <span>
-                                  {turn.role === "interviewer"
-                                    ? "Karat Interview Engineer"
-                                    : "You"}
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-sm mb-1">
+                                <span className="flex items-center gap-2 uppercase tracking-wide opacity-80">
+                                  <span>
+                                    {turn.role === "interviewer"
+                                      ? "Karat Interview Engineer"
+                                      : "You"}
+                                  </span>
+                                  {turn.ai_assisted && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-sm font-semibold normal-case tracking-normal text-amber-200">
+                                      <Bot className="w-3.5 h-3.5" />
+                                      AI辅助
+                                      {formatAiAssistQuality(
+                                        turn.ai_assist_quality
+                                      )
+                                        ? ` · ${formatAiAssistQuality(
+                                            turn.ai_assist_quality
+                                          )}`
+                                        : ""}
+                                    </span>
+                                  )}
                                 </span>
-                                <span>{formatClock(turn.elapsed_seconds)}</span>
+                                <span className="opacity-70">
+                                  {formatClock(turn.elapsed_seconds)}
+                                </span>
                               </div>
                               <p>{turn.text}</p>
                             </div>
@@ -1767,13 +1821,16 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
         </section>
       </div>
 
-      {/* Role-Gated QA Autopilot ("测试直通车") Strip — NEVER rendered for regular users */}
-      {canUseAutopilot && autopilotOpen && (
-        <div className="shrink-0 border-t border-amber-500/40 bg-amber-950/40 px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+      {/* Open AI-Assisted Practice ("AI辅助答题") Strip — All generated answers/code carry server-side AI audit tags */}
+      {autopilotOpen && (
+        <div className="shrink-0 border-t border-amber-500/40 bg-amber-950/35 px-4 py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 text-sm font-bold shrink-0">
-              <ShieldAlert className="w-4 h-4 text-amber-300" />
-              测试直通车（授权测试专用）
+              <Bot className="w-4 h-4 text-amber-300" />
+              AI辅助答题
+            </span>
+            <span className="text-sm text-amber-200/80 hidden 2xl:inline">
+              使用后将自动打上 AI 标记用于复盘与审计
             </span>
 
             {/* 3-Tier Candidate Quality Selector */}

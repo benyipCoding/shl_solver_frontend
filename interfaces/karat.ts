@@ -78,6 +78,8 @@ export interface TranscriptTurnItem {
   text: string;
   hint_level: number;
   elapsed_seconds: number;
+  ai_assisted?: boolean;
+  ai_assist_quality?: string | null;
   created_at?: string;
 }
 
@@ -146,6 +148,7 @@ export interface KaratHistoryItem {
   language: KaratLanguage;
   phase: string;
   hint_count: number;
+  ai_assist_count?: number;
   karat_recommendation?: string | null;
   overall_score?: number | null;
   parent_session_uid?: string | null;
@@ -263,6 +266,7 @@ export interface KaratEvaluationReport {
   has_ai_debrief?: boolean;
   transcript: TranscriptTurnItem[];
   hint_count: number;
+  ai_assist_count?: number;
   duration_used_seconds: number;
   evaluator_model: string;
   parent_comparison?: {

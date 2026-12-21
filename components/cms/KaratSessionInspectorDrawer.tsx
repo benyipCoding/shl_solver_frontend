@@ -43,6 +43,13 @@ function fmtClock(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function aiQualityLabel(q?: string | null): string {
+  if (q === "correct") return "正确参考";
+  if (q === "partial") return "部分正确";
+  if (q === "wrong") return "错误/卡壳";
+  return "";
+}
+
 function tierBadge(rec?: string | null): string {
   switch (rec) {
     case "Fast Track":
@@ -119,14 +126,24 @@ export default function KaratSessionInspectorDrawer({
                   {s.karat_recommendation}
                 </span>
               )}
-              {s?.friction_flags.map((flag) => (
-                <span
-                  key={flag}
-                  className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-sm font-medium text-rose-700 dark:text-rose-300"
-                >
-                  {flag}
-                </span>
-              ))}
+              {s?.friction_flags.map((flag) => {
+                const isAiAudit = flag === "含AI辅助作答";
+                return (
+                  <span
+                    key={flag}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-sm font-medium ${
+                      isAiAudit
+                        ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                    }`}
+                  >
+                    {isAiAudit && <Bot size={14} />}
+                    {isAiAudit && (s.ai_assist_count ?? 0) > 0
+                      ? `AI辅助 ×${s.ai_assist_count}`
+                      : flag}
+                  </span>
+                );
+              })}
             </div>
             <h3 className="truncate text-lg font-bold">
               {s ? `${s.username} · ${s.question_title}` : "加载场次详情..."}
@@ -206,6 +223,23 @@ export default function KaratSessionInspectorDrawer({
               {/* TAB 1: OVERVIEW */}
               {tab === "overview" && (
                 <div className="space-y-5">
+                  {(s.ai_assist_count ?? 0) > 0 && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+                      <Bot className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-300" />
+                      <div className="space-y-1">
+                        <p className="font-bold">
+                          AI 辅助答题审计标记：本场共调用 AI 辅助{" "}
+                          {s.ai_assist_count} 次（对话代答 ×
+                          {s.ai_assist_answer_count ?? 0} · 代码生成 ×
+                          {s.ai_assist_code_count ?? 0}）
+                        </p>
+                        <p className="text-amber-800/90 dark:text-amber-200/85">
+                          可切换至「对话回放」与「代码与沙箱」标签页，逐条核查带有「AI辅助作答 / AI生成代码」标记的回答与代码快照。
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {s.eval_task_error && (
                     <div className="flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-500/10 dark:text-rose-300">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -382,13 +416,17 @@ export default function KaratSessionInspectorDrawer({
                   ) : (
                     detail.transcript.map((t) => {
                       const slow = t.role === "interviewer" && t.latency_ms >= 4000;
+                      const isAiTurn = Boolean(t.ai_assisted);
+                      const qLabel = aiQualityLabel(t.ai_assist_quality);
                       return (
                         <div
                           key={`${t.seq}-${t.role}`}
                           className={`rounded-xl border p-4 text-sm leading-relaxed ${
                             t.role === "interviewer"
                               ? "border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60"
-                              : "ml-6 border-teal-500/30 bg-teal-50/50 dark:bg-teal-950/20"
+                              : isAiTurn
+                                ? "ml-6 border-amber-500/45 bg-amber-50/60 dark:bg-amber-950/20"
+                                : "ml-6 border-teal-500/30 bg-teal-50/50 dark:bg-teal-950/20"
                           }`}
                         >
                           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
@@ -402,6 +440,12 @@ export default function KaratSessionInspectorDrawer({
                               <span className="rounded bg-slate-200/70 px-2 py-0.5 font-mono text-sm dark:bg-slate-800">
                                 {t.phase}
                               </span>
+                              {isAiTurn && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                                  <Bot size={14} />
+                                  AI辅助作答{qLabel ? ` · ${qLabel}` : ""}
+                                </span>
+                              )}
                               {t.hint_level > 0 && (
                                 <span className="rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
                                   Hint L{t.hint_level}
@@ -450,10 +494,18 @@ export default function KaratSessionInspectorDrawer({
                       该场次暂无代码快照或沙箱运行记录。
                     </p>
                   ) : (
-                    detail.code_snapshots.map((sn) => (
+                    detail.code_snapshots.map((sn) => {
+                      const isAiCode =
+                        Boolean(sn.ai_assisted) || sn.trigger_type === "ai_assist";
+                      const qLabel = aiQualityLabel(sn.ai_assist_quality);
+                      return (
                       <div
                         key={sn.id}
-                        className="rounded-xl border border-slate-200 p-4 space-y-3 dark:border-slate-800"
+                        className={`rounded-xl border p-4 space-y-3 ${
+                          isAiCode
+                            ? "border-amber-500/45 bg-amber-500/5"
+                            : "border-slate-200 dark:border-slate-800"
+                        }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                           <div className="flex flex-wrap items-center gap-2">
@@ -463,6 +515,12 @@ export default function KaratSessionInspectorDrawer({
                             <span className="rounded bg-slate-100 px-2 py-0.5 font-mono uppercase dark:bg-slate-800">
                               {sn.trigger_type} · {sn.language}
                             </span>
+                            {isAiCode && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                                <Bot size={14} />
+                                AI生成代码{qLabel ? ` · ${qLabel}` : ""}
+                              </span>
+                            )}
                             {sn.total_tests > 0 && (
                               <span
                                 className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono font-semibold ${
@@ -512,7 +570,8 @@ export default function KaratSessionInspectorDrawer({
                           </div>
                         )}
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               )}

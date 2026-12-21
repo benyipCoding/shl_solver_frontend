@@ -104,7 +104,6 @@ export default function AdminToolbar({
           "isActive",
           "isStaff",
           "isSuperuser",
-          "canUseKaratAutopilot",
           "startAt",
           "endAt",
           "minCredits",
@@ -166,13 +165,6 @@ export default function AdminToolbar({
         key: "isSuperuser",
         label: `超级管理员：${usersFilters.isSuperuser === "true" ? "仅超管" : "排除超管"}`,
         onRemove: () => onUsersFiltersChange?.({ isSuperuser: "all" }),
-      });
-    }
-    if (usersFilters.canUseKaratAutopilot !== "all") {
-      activePills.push({
-        key: "karatAutopilot",
-        label: `Karat 直通车：${usersFilters.canUseKaratAutopilot === "true" ? "已授权" : "未授权"}`,
-        onRemove: () => onUsersFiltersChange?.({ canUseKaratAutopilot: "all" }),
       });
     }
     if (usersFilters.minCredits || usersFilters.maxCredits) {
@@ -474,22 +466,6 @@ export default function AdminToolbar({
                   <option value="all">全部</option>
                   <option value="true">仅超级管理员</option>
                   <option value="false">排除超级管理员</option>
-                </select>
-              </Field>
-              <Field label="Karat 直通车权限">
-                <select
-                  className={controlClassName}
-                  value={usersFilters?.canUseKaratAutopilot}
-                  onChange={(event) =>
-                    onUsersFiltersChange?.({
-                      canUseKaratAutopilot: event.target
-                        .value as UserFilters["canUseKaratAutopilot"],
-                    })
-                  }
-                >
-                  <option value="all">全部</option>
-                  <option value="true">仅已授权直通车</option>
-                  <option value="false">未授权直通车</option>
                 </select>
               </Field>
               <Field label="最小算力余额">

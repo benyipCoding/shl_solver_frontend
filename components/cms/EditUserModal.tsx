@@ -41,9 +41,6 @@ export default function EditUserModal({
   const [isSuperuser, setIsSuperuser] = useState(() =>
     String(user?.is_superuser ?? false),
   );
-  const [canUseKaratAutopilot, setCanUseKaratAutopilot] = useState(() =>
-    String(user?.can_use_karat_autopilot ?? false),
-  );
 
   if (!open || !user) {
     return null;
@@ -59,7 +56,6 @@ export default function EditUserModal({
       is_active: isActive === "true",
       is_staff: isStaff === "true",
       is_superuser: isSuperuser === "true",
-      can_use_karat_autopilot: canUseKaratAutopilot === "true",
     });
   };
 
@@ -198,7 +194,7 @@ export default function EditUserModal({
             </select>
           </div>
 
-          <div>
+          <div className="md:col-span-2">
             <label
               htmlFor="edit-isSuperuser"
               className="mb-2 block text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400"
@@ -214,25 +210,6 @@ export default function EditUserModal({
             >
               <option value="true">开启</option>
               <option value="false">关闭</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="edit-canUseKaratAutopilot"
-              className="mb-2 block text-xs font-semibold uppercase tracking-[0.16em] text-amber-600 dark:text-amber-400"
-            >
-              ⚡ Karat 直通车测试权限
-            </label>
-            <select
-              id="edit-canUseKaratAutopilot"
-              disabled={submitting}
-              value={canUseKaratAutopilot}
-              onChange={(event) => setCanUseKaratAutopilot(event.target.value)}
-              className={inputClassName}
-            >
-              <option value="true">开启（允许 AI 代答 / 代写代码测试）</option>
-              <option value="false">关闭（普通考生体验）</option>
             </select>
           </div>
 

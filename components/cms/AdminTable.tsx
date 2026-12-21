@@ -159,8 +159,7 @@ function buildColumns(
     const roleFilterActive =
       filters.isActive !== "all" ||
       filters.isStaff !== "all" ||
-      filters.isSuperuser !== "all" ||
-      filters.canUseKaratAutopilot !== "all";
+      filters.isSuperuser !== "all";
     return [
       {
         key: "user",
@@ -178,7 +177,6 @@ function buildColumns(
             isActive: "all",
             isStaff: "all",
             isSuperuser: "all",
-            canUseKaratAutopilot: "all",
           }),
         renderFilter: () => (
           <div className="space-y-2.5">
@@ -229,23 +227,6 @@ function buildColumns(
                 <option value="all">全部</option>
                 <option value="true">仅超级管理员</option>
                 <option value="false">排除超级管理员</option>
-              </select>
-            </label>
-            <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <span>Karat 直通车</span>
-              <select
-                className={popoverInputClassName}
-                value={filters.canUseKaratAutopilot}
-                onChange={(event) =>
-                  onFiltersChange({
-                    canUseKaratAutopilot: event.target
-                      .value as UserFilters["canUseKaratAutopilot"],
-                  })
-                }
-              >
-                <option value="all">全部</option>
-                <option value="true">仅已授权</option>
-                <option value="false">未授权</option>
               </select>
             </label>
           </div>
@@ -681,12 +662,6 @@ export default function AdminTable(props: AdminTableProps) {
             <div className="flex flex-wrap gap-1.5">
               {badge(getActiveStatus(user.is_active))}
               {badge(getUserRole(user))}
-              {user.can_use_karat_autopilot &&
-                badge({
-                  label: "⚡ Karat 直通车",
-                  className:
-                    "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300",
-                })}
             </div>
           ),
         },

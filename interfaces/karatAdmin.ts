@@ -80,6 +80,7 @@ export interface KaratAdminOverview {
   high_hint_sessions: number;
   high_latency_sessions: number;
   zero_code_run_coding_sessions: number;
+  ai_assisted_sessions?: number;
   funnel: KaratFunnelStep[];
   dimension_averages: Record<string, number>;
   domain_stats: KaratDomainStat[];
@@ -108,6 +109,9 @@ export interface KaratAdminSessionItem {
   phase: string;
   unlocked_part: number;
   hint_count: number;
+  ai_assist_count?: number;
+  ai_assist_answer_count?: number;
+  ai_assist_code_count?: number;
   total_tokens: number;
   turn_count: number;
   code_run_count: number;
@@ -145,6 +149,8 @@ export interface KaratAdminTranscriptTurn {
   latency_ms: number;
   token_count: number;
   ctrl_action: string | null;
+  ai_assisted?: boolean;
+  ai_assist_quality?: string | null;
   created_at: string | null;
 }
 
@@ -160,6 +166,8 @@ export interface KaratAdminCodeSnapshot {
   total_tests: number;
   runtime_ms: number;
   elapsed_seconds: number;
+  ai_assisted?: boolean;
+  ai_assist_quality?: string | null;
   created_at: string | null;
 }
 

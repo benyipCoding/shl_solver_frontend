@@ -673,6 +673,16 @@ export default function KaratAdminCmsPage() {
                       onClick={() => jumpToFilteredSessions({ anomaly: true })}
                       className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
                     >
+                      含 AI 辅助作答：
+                      <strong className="ml-1 text-amber-700 dark:text-amber-300">
+                        {overview.ai_assisted_sessions ?? 0}
+                      </strong>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToFilteredSessions({ anomaly: true })}
+                      className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
+                    >
                       高延迟（≥5s）：
                       <strong className="ml-1 text-amber-700 dark:text-amber-300">
                         {overview.high_latency_sessions}
@@ -1676,14 +1686,24 @@ export default function KaratAdminCmsPage() {
                               </span>
                             ) : (
                               <div className="flex flex-wrap gap-1">
-                                {item.friction_flags.map((f) => (
-                                  <span
-                                    key={f}
-                                    className="rounded-md bg-rose-500/15 px-2 py-0.5 font-medium text-rose-700 dark:text-rose-300"
-                                  >
-                                    {f}
-                                  </span>
-                                ))}
+                                {item.friction_flags.map((f) => {
+                                  const isAiAudit = f === "含AI辅助作答";
+                                  return (
+                                    <span
+                                      key={f}
+                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                                        isAiAudit
+                                          ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                          : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                      }`}
+                                    >
+                                      {isAiAudit && <Bot size={13} />}
+                                      {isAiAudit && (item.ai_assist_count ?? 0) > 0
+                                        ? `AI辅助 ×${item.ai_assist_count}`
+                                        : f}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             )}
                           </td>
