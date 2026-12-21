@@ -949,6 +949,16 @@ export default function KaratLobbyPage() {
                         拾音检测中…
                       </span>
                     )}
+                    <KaratTooltip
+                      title="模拟考含金量统计说明"
+                      content="为客观评估练习成绩的真实含金量，系统会在考场内无感记录切屏离开时长、外部粘贴与内置 AI 辅助使用情况，仅用于复盘与后台审计参考，绝不强制中断考试。"
+                      delayMs={140}
+                    >
+                      <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm text-slate-600 dark:text-slate-300 cursor-help">
+                        <ShieldCheck className="w-4 h-4 text-sky-500 shrink-0" />
+                        专注度参考已开启
+                      </span>
+                    </KaratTooltip>
                   </div>
 
                   {/* Right: Primary Start Exam CTA */}

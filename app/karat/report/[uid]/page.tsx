@@ -470,6 +470,28 @@ export default function KaratReportPage() {
                     含 AI 辅助作答 ×{report.ai_assist_count}
                   </span>
                 )}
+                {report.integrity_summary && (
+                  report.integrity_summary.integrity_level === "high" &&
+                  (report.ai_assist_count ?? 0) === 0 ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-sm font-medium">
+                      <CheckCircle2 className="w-4 h-4" />
+                      独立专注完成
+                    </span>
+                  ) : (report.integrity_summary.away_count > 0 ||
+                      report.integrity_summary.external_paste_count > 0) ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-sm font-medium">
+                      <AlertTriangle className="w-4 h-4 text-amber-500" />
+                      专注度参考：
+                      {report.integrity_summary.away_count > 0 &&
+                        `切屏 ${report.integrity_summary.away_count}次(${report.integrity_summary.away_total_seconds}s)`}
+                      {report.integrity_summary.away_count > 0 &&
+                        report.integrity_summary.external_paste_count > 0 &&
+                        " · "}
+                      {report.integrity_summary.external_paste_count > 0 &&
+                        `外部粘贴 ${report.integrity_summary.external_paste_count}次`}
+                    </span>
+                  ) : null
+                )}
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {tier.desc}
@@ -933,6 +955,12 @@ export default function KaratReportPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-sm">
+                      {report.ai_assisted_parts?.includes(part.part_number) && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 font-semibold">
+                          <Bot className="w-3.5 h-3.5" />
+                          AI辅助代码
+                        </span>
+                      )}
                       <span
                         className={`px-2.5 py-0.5 rounded-full font-semibold ${
                           part.status === "completed"

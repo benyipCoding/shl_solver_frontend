@@ -81,6 +81,7 @@ export interface KaratAdminOverview {
   high_latency_sessions: number;
   zero_code_run_coding_sessions: number;
   ai_assisted_sessions?: number;
+  external_integrity_alert_sessions?: number;
   funnel: KaratFunnelStep[];
   dimension_averages: Record<string, number>;
   domain_stats: KaratDomainStat[];
@@ -112,6 +113,16 @@ export interface KaratAdminSessionItem {
   ai_assist_count?: number;
   ai_assist_answer_count?: number;
   ai_assist_code_count?: number;
+  ai_assisted_parts?: number[];
+  integrity_level?: "high" | "medium" | "low" | string;
+  integrity_label?: string;
+  away_count?: number;
+  away_total_seconds?: number;
+  away_max_seconds?: number;
+  external_paste_count?: number;
+  external_paste_max_chars?: number;
+  prompt_copy_count?: number;
+  suspicious_chain_count?: number;
   total_tokens: number;
   turn_count: number;
   code_run_count: number;
@@ -151,6 +162,7 @@ export interface KaratAdminTranscriptTurn {
   ctrl_action: string | null;
   ai_assisted?: boolean;
   ai_assist_quality?: string | null;
+  ai_assist_source?: string | null;
   created_at: string | null;
 }
 
@@ -168,6 +180,30 @@ export interface KaratAdminCodeSnapshot {
   elapsed_seconds: number;
   ai_assisted?: boolean;
   ai_assist_quality?: string | null;
+  ai_assist_source?: string | null;
+  created_at: string | null;
+}
+
+export interface KaratAdminIntegrityEvent {
+  seq: number;
+  event_type:
+    | "window_away"
+    | "external_paste"
+    | "code_burst"
+    | "prompt_copy"
+    | "ai_assist_answer"
+    | "ai_assist_code"
+    | string;
+  phase: string;
+  part_number?: number | null;
+  elapsed_seconds: number;
+  duration_ms: number;
+  char_count: number;
+  line_count: number;
+  reason?: string | null;
+  target?: string | null;
+  summary: string;
+  preview?: string | null;
   created_at: string | null;
 }
 
@@ -243,6 +279,8 @@ export interface KaratAdminSessionDetail {
   } | null;
   transcript: KaratAdminTranscriptTurn[];
   code_snapshots: KaratAdminCodeSnapshot[];
+  integrity_events?: KaratAdminIntegrityEvent[];
+  suspicious_chains?: string[];
 }
 
 export interface KaratAdminQuestionSetItem {

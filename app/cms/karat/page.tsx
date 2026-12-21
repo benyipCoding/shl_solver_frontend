@@ -681,6 +681,16 @@ export default function KaratAdminCmsPage() {
                     <button
                       type="button"
                       onClick={() => jumpToFilteredSessions({ anomaly: true })}
+                      className="rounded-lg border border-rose-500/30 bg-white px-3 py-1.5 font-medium hover:bg-rose-100/50 dark:bg-slate-900 dark:hover:bg-rose-950/40"
+                    >
+                      外部切屏/粘贴风险：
+                      <strong className="ml-1 text-rose-600 dark:text-rose-400">
+                        {overview.external_integrity_alert_sessions ?? 0}
+                      </strong>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToFilteredSessions({ anomaly: true })}
                       className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
                     >
                       高延迟（≥5s）：
@@ -1681,26 +1691,44 @@ export default function KaratAdminCmsPage() {
                           </td>
                           <td className="px-4 py-3">
                             {item.friction_flags.length === 0 ? (
-                              <span className="text-emerald-600 dark:text-emerald-400">
-                                正常
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
+                                独立正常
                               </span>
                             ) : (
                               <div className="flex flex-wrap gap-1">
+                                {item.integrity_level === "low" && (
+                                  <span className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300">
+                                    含金量低
+                                  </span>
+                                )}
                                 {item.friction_flags.map((f) => {
                                   const isAiAudit = f === "含AI辅助作答";
+                                  const isChain = f === "切屏+粘贴链路";
+                                  const isPaste = f === "外部粘贴";
+                                  const isAway = f === "频繁切屏";
+                                  const isCopy = f === "复制题干";
+                                  let label = f;
+                                  if (isAiAudit && (item.ai_assist_count ?? 0) > 0) {
+                                    label = `AI辅助 ×${item.ai_assist_count}`;
+                                  } else if (isPaste && (item.external_paste_count ?? 0) > 0) {
+                                    label = `外部粘贴 ×${item.external_paste_count}`;
+                                  } else if (isAway && (item.away_count ?? 0) > 0) {
+                                    label = `切屏 ${item.away_count}次(${item.away_total_seconds ?? 0}s)`;
+                                  } else if (isCopy && (item.prompt_copy_count ?? 0) > 0) {
+                                    label = `复制题干 ×${item.prompt_copy_count}`;
+                                  }
+                                  const cls = isChain
+                                    ? "border border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold"
+                                    : isAiAudit || isPaste || isAway || isCopy
+                                      ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300";
                                   return (
                                     <span
                                       key={f}
-                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                                        isAiAudit
-                                          ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                          : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                                      }`}
+                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${cls}`}
                                     >
                                       {isAiAudit && <Bot size={13} />}
-                                      {isAiAudit && (item.ai_assist_count ?? 0) > 0
-                                        ? `AI辅助 ×${item.ai_assist_count}`
-                                        : f}
+                                      {label}
                                     </span>
                                   );
                                 })}

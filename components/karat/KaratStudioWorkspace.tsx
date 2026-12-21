@@ -52,6 +52,7 @@ import {
   AudioChunkPayload,
   useAudioQueuePlayer,
 } from "./hooks/useAudioQueuePlayer";
+import { useIntegrityTelemetry } from "./hooks/useIntegrityTelemetry";
 import { RecordedAudioResult, useVoiceRecorder } from "./hooks/useVoiceRecorder";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -181,12 +182,9 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   const [autopilotQuality, setAutopilotQuality] =
     useState<KaratAutopilotQuality>("correct");
   const [autopilotBusy, setAutopilotBusy] = useState<
-    null | "answer_send" | "answer_fill" | "code_fill" | "code_run"
+    null | "answer_send" | "code_run"
   >(null);
-  const pendingAiAssistRef = useRef<{
-    text: string;
-    quality: KaratAutopilotQuality;
-  } | null>(null);
+  const [aiAssistedParts, setAiAssistedParts] = useState<number[]>([]);
   const aiCodeQualityByPartRef = useRef<Record<string, KaratAutopilotQuality>>(
     {}
   );
@@ -368,6 +366,26 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     [session.duration_seconds, remainingSec]
   );
 
+  const telemetryActive =
+    session.phase !== "LOBBY" &&
+    session.phase !== "COMPLETED" &&
+    session.phase !== "EVALUATING" &&
+    session.phase !== "ABANDONED";
+  const telemetry = useIntegrityTelemetry({
+    sessionUid: session.session_uid,
+    phase: session.phase,
+    activePart: activePartTab,
+    elapsedSeconds: elapsedSec,
+    enabled: telemetryActive,
+  });
+  const monacoCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      monacoCleanupRef.current?.();
+      monacoCleanupRef.current = null;
+    };
+  }, []);
+
   const activePartObj = useMemo(
     () =>
       session.unlocked_parts.find((p) => p.part_number === activePartTab) ||
@@ -436,6 +454,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
         // Auto-switch to newly unlocked coding part and pre-populate starter code if empty
         if (upd.unlocked_part > prevUnlocked && upd.unlocked_part >= 1) {
+          telemetry.markProgrammaticEdit(1800);
           setActivePartTab(upd.unlocked_part);
           lastCandidateSpeechAtRef.current = Date.now();
           const newPart = upd.unlocked_parts.find(
@@ -752,6 +771,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   }, [aiStatus, handleBargeIn, micMode, recorder, sendCandidateTurn]);
 
   const handleLanguageChange = (newLang: KaratLanguage) => {
+    telemetry.markProgrammaticEdit(1500);
     setLanguage(newLang);
     if (activePartObj?.starter_code?.[newLang]) {
       const k = String(activePartTab);
@@ -767,7 +787,8 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
   const handleResetStarterCode = () => {
     if (!activePartObj?.starter_code?.[language]) return;
-    delete aiCodeQualityByPartRef.current[String(activePartTab)];
+    telemetry.markProgrammaticEdit(1500);
+    // Note: intentionally preserve aiCodeQualityByPartRef so Reset cannot strip AI audit taint
     setCodeByPart((prev) => ({
       ...prev,
       [String(activePartTab)]: activePartObj.starter_code[language],
@@ -889,14 +910,14 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     return data as KaratAdminAutopilotResponse;
   };
 
-  const handleAutopilotAnswer = async (autoSend: boolean) => {
+  const handleAutopilotAnswer = async () => {
     if (autopilotBusy) return;
-    if (autoSend && (aiStatus === "transcribing" || aiStatus === "thinking")) {
+    if (aiStatus === "transcribing" || aiStatus === "thinking") {
       return;
     }
-    setAutopilotBusy(autoSend ? "answer_send" : "answer_fill");
+    setAutopilotBusy("answer_send");
     try {
-      if (autoSend && aiStatus === "speaking") {
+      if (aiStatus === "speaking") {
         handleBargeIn();
       }
       const result = await requestAdminAutopilot("answer");
@@ -904,21 +925,12 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       if (result.explanation) {
         toast(`${result.explanation}（已记 AI 标记）`, { icon: "🤖" });
       }
-      if (autoSend) {
-        pendingAiAssistRef.current = null;
-        setTextInput("");
-        await sendCandidateTurn({
-          text: result.answer_text,
-          aiAssisted: true,
-          aiAssistQuality: result.quality,
-        });
-      } else {
-        pendingAiAssistRef.current = {
-          text: result.answer_text,
-          quality: result.quality,
-        };
-        setTextInput(result.answer_text);
-      }
+      setTextInput("");
+      await sendCandidateTurn({
+        text: result.answer_text,
+        aiAssisted: true,
+        aiAssistQuality: result.quality,
+      });
     } catch {
       toast.error("AI 辅助答题请求异常");
     } finally {
@@ -926,14 +938,18 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     }
   };
 
-  const handleAutopilotCode = async (autoRunTests: boolean) => {
-    if (autopilotBusy || session.unlocked_part < 1) return;
-    setAutopilotBusy(autoRunTests ? "code_run" : "code_fill");
+  const handleAutopilotCode = async () => {
+    if (autopilotBusy || isSubmittingTests || session.unlocked_part < 1) return;
+    setAutopilotBusy("code_run");
     try {
       const result = await requestAdminAutopilot("code");
       if (!result?.code) return;
       const partKey = String(activePartTab);
+      telemetry.markProgrammaticEdit(2000);
       aiCodeQualityByPartRef.current[partKey] = result.quality;
+      setAiAssistedParts((prev) =>
+        prev.includes(activePartTab) ? prev : [...prev, activePartTab]
+      );
       codeByPartRef.current = {
         ...codeByPartRef.current,
         [partKey]: result.code,
@@ -944,19 +960,17 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       }));
       toast(
         result.explanation
-          ? `${result.explanation}（已记 AI 代码标记）`
-          : `已填入 Part ${activePartTab}（${
+          ? `${result.explanation}（本 Part 已永久记 AI 代码标记）`
+          : `已生成 Part ${activePartTab}（${
               autopilotQuality === "correct"
                 ? "正确"
                 : autopilotQuality === "partial"
                   ? "部分正确"
                   : "错误/不会"
-            }）AI 参考代码`,
+            }）AI 参考代码并开始跑测`,
         { icon: "🤖" }
       );
-      if (autoRunTests) {
-        await handleSubmitVisibleTests(result.code, result.quality);
-      }
+      await handleSubmitVisibleTests(result.code, result.quality);
     } catch {
       toast.error("AI 参考代码生成异常");
     } finally {
@@ -981,6 +995,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
     handleBargeIn();
     recorder.cancelRecording();
+    await telemetry.flushNow(false);
     setIsFinishing(true);
     setEvalMessage("正在提交最终代码并运行全部隐藏测试用例...");
 
@@ -1042,17 +1057,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     const msg = textInput.trim();
     if (!msg) return;
     setTextInput("");
-    const pending = pendingAiAssistRef.current;
-    pendingAiAssistRef.current = null;
-    if (pending) {
-      sendCandidateTurn({
-        text: msg,
-        aiAssisted: true,
-        aiAssistQuality: pending.quality,
-      });
-    } else {
-      sendCandidateTurn({ text: msg });
-    }
+    sendCandidateTurn({ text: msg });
   };
 
   const isExamMode = session.mode === "exam";
@@ -1274,7 +1279,10 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             className="flex-1 min-h-0 flex flex-col relative"
           >
             {/* Top Panel: Discussion / Coding Problem Statement */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 select-text">
+            <div
+              onCopy={telemetry.handlePromptCopy}
+              className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 select-text"
+            >
               {session.unlocked_part === 0 ? (
                 <div className="space-y-4">
                   <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-5 space-y-3">
@@ -1564,6 +1572,12 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset
               </button>
+              {aiAssistedParts.includes(activePartTab) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 text-sm font-medium">
+                  <Bot className="w-3.5 h-3.5" />
+                  Part {activePartTab} 已记 AI 标记
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1624,6 +1638,10 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 language={monacoLanguage(language)}
                 theme="vs-dark"
                 value={currentCode}
+                onMount={(ed) => {
+                  monacoCleanupRef.current?.();
+                  monacoCleanupRef.current = telemetry.attachMonacoEditor(ed);
+                }}
                 onChange={(val) =>
                   setCodeByPart((prev) => ({
                     ...prev,
@@ -1877,14 +1895,14 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleAutopilotAnswer(true)}
+              onClick={handleAutopilotAnswer}
               disabled={
                 Boolean(autopilotBusy) ||
                 aiStatus === "transcribing" ||
                 aiStatus === "thinking"
               }
-              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition"
-              title="AI 按所选档位生成候选人回复并直接发送给面试官"
+              className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-sm flex items-center gap-1.5 transition"
+              title="AI 按所选档位生成回答并直接发送给面试官（自动写入 AI 审计标记）"
             >
               {autopilotBusy === "answer_send" ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1896,51 +1914,21 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
             <button
               type="button"
-              onClick={() => handleAutopilotAnswer(false)}
-              disabled={Boolean(autopilotBusy)}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 font-medium text-sm flex items-center gap-1.5 transition"
-              title="AI 生成回复后仅填入右下角输入框，可手动修改后再发"
-            >
-              {autopilotBusy === "answer_fill" ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-3.5 h-3.5" />
-              )}
-              填入输入框
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleAutopilotCode(false)}
-              disabled={Boolean(autopilotBusy) || session.unlocked_part < 1}
-              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-semibold text-sm flex items-center gap-1.5 transition"
-              title="调用 AI API 按所选档位生成当前 Part 代码并填入编辑器"
-            >
-              {autopilotBusy === "code_fill" ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Code2 className="w-4 h-4" />
-              )}
-              AI 代写代码
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleAutopilotCode(true)}
+              onClick={handleAutopilotCode}
               disabled={
                 Boolean(autopilotBusy) ||
                 isSubmittingTests ||
                 session.unlocked_part < 1
               }
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold text-sm flex items-center gap-1.5 transition"
-              title="一键：AI 按所选档位写代码 → 填入编辑器 → 自动运行样例测试并触发面试官点评"
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold text-sm flex items-center gap-1.5 transition"
+              title="AI 按所选档位生成当前 Part 参考代码并立即跑样例测试（本 Part 将永久打上 AI 审计标记）"
             >
               {autopilotBusy === "code_run" ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Rocket className="w-4 h-4" />
               )}
-              代写 + 跑测试
+              AI 代写并跑测试
             </button>
           </div>
         </div>
@@ -2121,6 +2109,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             type="text"
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
+            onPaste={telemetry.handleTextInputPaste}
             placeholder={
               isZh ? "文字输入兜底（中文）..." : "Text fallback (English)..."
             }

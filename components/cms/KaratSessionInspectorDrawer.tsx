@@ -5,12 +5,16 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  ClipboardCopy,
+  ClipboardPaste,
   Clock,
   Code2,
   Cpu,
+  ExternalLink,
   Gauge,
   LoaderCircle,
   MessageSquareText,
+  ShieldCheck,
   Sparkles,
   Terminal,
   TrendingUp,
@@ -50,6 +54,83 @@ function aiQualityLabel(q?: string | null): string {
   return "";
 }
 
+function aiTurnSourceLabel(src?: string | null): string {
+  if (src === "post_assist_turn") return "AI生成后改写/口述";
+  if (src === "matched_text") return "匹配AI生成文本";
+  if (src === "unconsumed_peek") return "仅查看未原样发送";
+  return "";
+}
+
+function aiCodeSourceLabel(triggerType: string, src?: string | null): string {
+  if (triggerType === "ai_assist" || src === "ai_generated") return "AI原始生成代码";
+  if (src === "part_tainted") return "AI辅助后运行/提交（本Part已调用AI）";
+  if (src === "matched_code") return "匹配AI生成代码";
+  return "AI生成代码";
+}
+
+function integrityVisual(level?: string | null) {
+  if (level === "low") {
+    return {
+      short: "含金量参考：低（重度外部/AI辅助）",
+      badge: "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300",
+      card: "border-rose-500/40 bg-rose-500/5",
+    };
+  }
+  if (level === "medium") {
+    return {
+      short: "含金量参考：中（存在切屏/辅助信号）",
+      badge: "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+      card: "border-amber-500/40 bg-amber-500/5",
+    };
+  }
+  return {
+    short: "含金量参考：高（独立专注完成）",
+    badge: "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    card: "border-emerald-500/30 bg-emerald-500/5",
+  };
+}
+
+function integrityEventMeta(eventType: string) {
+  switch (eventType) {
+    case "window_away":
+      return {
+        label: "切屏 / 离开窗口",
+        cls: "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+        cardCls: "border-amber-500/35 bg-amber-50/40 dark:bg-amber-950/15",
+      };
+    case "external_paste":
+      return {
+        label: "外部粘贴",
+        cls: "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300",
+        cardCls: "border-rose-500/40 bg-rose-50/40 dark:bg-rose-950/15",
+      };
+    case "code_burst":
+      return {
+        label: "代码异常突增",
+        cls: "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300",
+        cardCls: "border-rose-500/40 bg-rose-50/40 dark:bg-rose-950/15",
+      };
+    case "prompt_copy":
+      return {
+        label: "复制题干",
+        cls: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300",
+        cardCls: "border-sky-500/30 bg-sky-50/40 dark:bg-sky-950/15",
+      };
+    case "ai_assist_code":
+      return {
+        label: "内置 AI 生成代码",
+        cls: "border-violet-500/40 bg-violet-500/15 text-violet-700 dark:text-violet-300",
+        cardCls: "border-violet-500/35 bg-violet-50/40 dark:bg-violet-950/15",
+      };
+    default:
+      return {
+        label: "内置 AI 代答",
+        cls: "border-violet-500/40 bg-violet-500/15 text-violet-700 dark:text-violet-300",
+        cardCls: "border-violet-500/35 bg-violet-50/40 dark:bg-violet-950/15",
+      };
+  }
+}
+
 function tierBadge(rec?: string | null): string {
   switch (rec) {
     case "Fast Track":
@@ -74,7 +155,7 @@ export default function KaratSessionInspectorDrawer({
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<
-    "overview" | "transcript" | "code" | "coach" | "debrief"
+    "overview" | "integrity" | "transcript" | "code" | "coach" | "debrief"
   >("overview");
 
   useEffect(() => {
@@ -95,6 +176,9 @@ export default function KaratSessionInspectorDrawer({
   const s = detail?.session;
   const ev = detail?.evaluation;
   const coachMessages = ev?.debrief_chat || [];
+  const integrityEvents = detail?.integrity_events || [];
+  const suspiciousChains = detail?.suspicious_chains || [];
+  const integVis = integrityVisual(s?.integrity_level);
 
   return (
     <dialog
@@ -124,6 +208,14 @@ export default function KaratSessionInspectorDrawer({
                   )}`}
                 >
                   {s.karat_recommendation}
+                </span>
+              )}
+              {s && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-semibold ${integVis.badge}`}
+                >
+                  <ShieldCheck size={14} />
+                  {integVis.short}
                 </span>
               )}
               {s?.friction_flags.map((flag) => {
@@ -174,6 +266,11 @@ export default function KaratSessionInspectorDrawer({
             {[
               { id: "overview", label: "概览与评分", icon: Gauge },
               {
+                id: "integrity",
+                label: `专注度与诚信审计 (${integrityEvents.length})`,
+                icon: ShieldCheck,
+              },
+              {
                 id: "transcript",
                 label: `对话回放 (${detail.transcript.length})`,
                 icon: MessageSquareText,
@@ -223,19 +320,106 @@ export default function KaratSessionInspectorDrawer({
               {/* TAB 1: OVERVIEW */}
               {tab === "overview" && (
                 <div className="space-y-5">
+                  {/* Unified Score Confidence & Passive Integrity Audit Card */}
+                  <div className={`rounded-xl border p-4 space-y-3 text-sm ${integVis.card}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold">
+                        <ShieldCheck className="h-5 w-5 shrink-0" />
+                        <span>分数含金量与行为审计：{s.integrity_label || integVis.short}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTab("integrity")}
+                        className="rounded-lg border border-slate-300/80 bg-white/80 px-2.5 py-1 text-sm font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:bg-slate-900"
+                      >
+                        查看完整行为时间轴 ({integrityEvents.length}) →
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <div className="rounded-lg border border-slate-200/80 bg-white/80 p-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+                        <div className="flex items-center gap-1 text-slate-500">
+                          <ExternalLink size={14} /> 切屏 / 失焦
+                        </div>
+                        <div className="mt-1 font-mono font-bold">
+                          {s.away_count ?? 0} 次 · {s.away_total_seconds ?? 0}s
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-slate-200/80 bg-white/80 p-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+                        <div className="flex items-center gap-1 text-slate-500">
+                          <ClipboardPaste size={14} /> 外部粘贴
+                        </div>
+                        <div className="mt-1 font-mono font-bold">
+                          {s.external_paste_count ?? 0} 次
+                          {(s.external_paste_max_chars ?? 0) > 0
+                            ? `（最大 ${s.external_paste_max_chars} 字）`
+                            : ""}
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-slate-200/80 bg-white/80 p-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+                        <div className="flex items-center gap-1 text-slate-500">
+                          <ClipboardCopy size={14} /> 复制题干
+                        </div>
+                        <div className="mt-1 font-mono font-bold">
+                          {s.prompt_copy_count ?? 0} 次
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-slate-200/80 bg-white/80 p-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+                        <div className="flex items-center gap-1 text-slate-500">
+                          <Bot size={14} /> 内置 AI 辅助
+                        </div>
+                        <div className="mt-1 font-mono font-bold">
+                          {s.ai_assist_count ?? 0} 次（答 {s.ai_assist_answer_count ?? 0} · 码{" "}
+                          {s.ai_assist_code_count ?? 0}）
+                        </div>
+                      </div>
+                    </div>
+                    {suspiciousChains.length > 0 && (
+                      <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 space-y-1 text-rose-800 dark:text-rose-200">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle size={15} />
+                          检测到 {suspiciousChains.length} 条高相关性外部参考行为链路：
+                        </div>
+                        {suspiciousChains.map((c, idx) => (
+                          <div key={idx} className="font-mono text-sm">
+                            • {c}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {(s.ai_assist_count ?? 0) > 0 && (
                     <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
                       <Bot className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-300" />
-                      <div className="space-y-1">
+                      <div className="flex-1 space-y-2">
                         <p className="font-bold">
-                          AI 辅助答题审计标记：本场共调用 AI 辅助{" "}
+                          AI 辅助答题审计标记：本场共触发 AI 辅助{" "}
                           {s.ai_assist_count} 次（对话代答 ×
                           {s.ai_assist_answer_count ?? 0} · 代码生成 ×
                           {s.ai_assist_code_count ?? 0}）
+                          {(s.ai_assisted_parts?.length ?? 0) > 0 &&
+                            ` · 涉及编程题：${s.ai_assisted_parts!
+                              .map((p) => `Part ${p}`)
+                              .join("、")}`}
                         </p>
-                        <p className="text-amber-800/90 dark:text-amber-200/85">
-                          可切换至「对话回放」与「代码与沙箱」标签页，逐条核查带有「AI辅助作答 / AI生成代码」标记的回答与代码快照。
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setTab("transcript")}
+                            className="rounded-lg border border-amber-500/40 bg-white/80 px-2.5 py-1 text-sm font-semibold text-amber-800 hover:bg-amber-100 dark:bg-slate-900/70 dark:text-amber-200 dark:hover:bg-amber-950/60"
+                          >
+                            核查对话 AI 标记 →
+                          </button>
+                          {(s.ai_assist_code_count ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setTab("code")}
+                              className="rounded-lg border border-amber-500/40 bg-white/80 px-2.5 py-1 text-sm font-semibold text-amber-800 hover:bg-amber-100 dark:bg-slate-900/70 dark:text-amber-200 dark:hover:bg-amber-950/60"
+                            >
+                              核查代码 AI 快照 →
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -406,6 +590,127 @@ export default function KaratSessionInspectorDrawer({
                 </div>
               )}
 
+              {/* TAB: INTEGRITY & FOCUS TELEMETRY AUDIT */}
+              {tab === "integrity" && (
+                <div className="space-y-5">
+                  <div className={`rounded-xl border p-4 space-y-3 text-sm ${integVis.card}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold flex items-center gap-2">
+                        <ShieldCheck size={17} />
+                        {s.integrity_label || integVis.short}
+                      </span>
+                      <span className="text-slate-500">
+                        仅作为评估分数真实含金量的客观参考依据
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-slate-200 bg-white/85 p-3 dark:border-slate-800 dark:bg-slate-900/80">
+                        <p className="text-slate-500">切屏 / 失焦</p>
+                        <p className="mt-1 font-mono text-base font-bold">
+                          {s.away_count ?? 0} 次
+                        </p>
+                        <p className="text-slate-400">
+                          累计 {s.away_total_seconds ?? 0}s · 最长{" "}
+                          {s.away_max_seconds ?? 0}s
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white/85 p-3 dark:border-slate-800 dark:bg-slate-900/80">
+                        <p className="text-slate-500">外部粘贴 / 突增</p>
+                        <p className="mt-1 font-mono text-base font-bold">
+                          {s.external_paste_count ?? 0} 次
+                        </p>
+                        <p className="text-slate-400">
+                          单次最大 {s.external_paste_max_chars ?? 0} 字符
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white/85 p-3 dark:border-slate-800 dark:bg-slate-900/80">
+                        <p className="text-slate-500">长段复制题干</p>
+                        <p className="mt-1 font-mono text-base font-bold">
+                          {s.prompt_copy_count ?? 0} 次
+                        </p>
+                        <p className="text-slate-400">≥80 字符触发记录</p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white/85 p-3 dark:border-slate-800 dark:bg-slate-900/80">
+                        <p className="text-slate-500">内置 AI 辅助</p>
+                        <p className="mt-1 font-mono text-base font-bold">
+                          {s.ai_assist_count ?? 0} 次
+                        </p>
+                        <p className="text-slate-400">
+                          对话 ×{s.ai_assist_answer_count ?? 0} · 代码 ×
+                          {s.ai_assist_code_count ?? 0}
+                        </p>
+                      </div>
+                    </div>
+
+                    {suspiciousChains.length > 0 && (
+                      <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 space-y-1.5 text-rose-800 dark:text-rose-200">
+                        <p className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle size={15} />
+                          高相关性组合行为链路（复制题干 / 切屏 / 外部粘贴）
+                        </p>
+                        {suspiciousChains.map((c, idx) => (
+                          <p key={idx} className="font-mono text-sm">
+                            {idx + 1}. {c}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Full Chronological Timeline */}
+                  <div className="space-y-2.5">
+                    <h4 className="font-semibold text-base">
+                      完整行为事件时间轴（按考试经过时间排序）
+                    </h4>
+                    {integrityEvents.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-emerald-500/30 bg-emerald-500/5 p-8 text-center text-sm text-emerald-700 dark:text-emerald-300">
+                        本场未检测到任何切屏离开（≥1.5s）、外部粘贴、复制题干或 AI 辅助事件，全程独立专注完成。
+                      </div>
+                    ) : (
+                      integrityEvents.map((iev) => {
+                        const meta = integrityEventMeta(iev.event_type);
+                        return (
+                          <div
+                            key={`${iev.seq}-${iev.event_type}`}
+                            className={`rounded-xl border p-4 space-y-2 text-sm ${meta.cardCls}`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`rounded-md border px-2 py-0.5 font-semibold ${meta.cls}`}
+                                >
+                                  {meta.label}
+                                </span>
+                                <span className="rounded bg-slate-200/70 px-2 py-0.5 font-mono dark:bg-slate-800">
+                                  {iev.phase}
+                                </span>
+                                {iev.part_number && (
+                                  <span className="rounded bg-teal-500/15 px-2 py-0.5 font-semibold text-teal-700 dark:text-teal-300">
+                                    Part {iev.part_number}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono text-slate-500 flex items-center gap-1">
+                                <Clock size={14} />
+                                {fmtClock(iev.elapsed_seconds)}
+                              </span>
+                            </div>
+                            <p className="font-medium text-slate-800 dark:text-slate-200">
+                              {iev.summary}
+                            </p>
+                            {iev.preview && (
+                              <pre className="max-h-36 overflow-auto rounded-lg bg-slate-950/90 p-3 font-mono text-sm text-slate-200 whitespace-pre-wrap">
+                                {iev.preview}
+                              </pre>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* TAB 2: TRANSCRIPT REPLAY */}
               {tab === "transcript" && (
                 <div className="space-y-3">
@@ -416,34 +721,48 @@ export default function KaratSessionInspectorDrawer({
                   ) : (
                     detail.transcript.map((t) => {
                       const slow = t.role === "interviewer" && t.latency_ms >= 4000;
-                      const isAiTurn = Boolean(t.ai_assisted);
+                      const isAuditPeek = t.role === "ai_assist_audit";
+                      const isAiTurn = Boolean(t.ai_assisted) || isAuditPeek;
                       const qLabel = aiQualityLabel(t.ai_assist_quality);
+                      const srcLabel = aiTurnSourceLabel(t.ai_assist_source);
                       return (
                         <div
                           key={`${t.seq}-${t.role}`}
                           className={`rounded-xl border p-4 text-sm leading-relaxed ${
-                            t.role === "interviewer"
-                              ? "border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60"
-                              : isAiTurn
-                                ? "ml-6 border-amber-500/45 bg-amber-50/60 dark:bg-amber-950/20"
-                                : "ml-6 border-teal-500/30 bg-teal-50/50 dark:bg-teal-950/20"
+                            isAuditPeek
+                              ? "ml-6 border-rose-500/45 bg-rose-50/70 dark:bg-rose-950/25"
+                              : t.role === "interviewer"
+                                ? "border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60"
+                                : isAiTurn
+                                  ? "ml-6 border-amber-500/45 bg-amber-50/60 dark:bg-amber-950/20"
+                                  : "ml-6 border-teal-500/30 bg-teal-50/50 dark:bg-teal-950/20"
                           }`}
                         >
                           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-semibold text-slate-800 dark:text-slate-200">
                                 #{t.seq}{" "}
-                                {t.role === "interviewer"
-                                  ? "AI Interviewer"
-                                  : "Candidate"}
+                                {isAuditPeek
+                                  ? "AI 辅助审计事件"
+                                  : t.role === "interviewer"
+                                    ? "AI Interviewer"
+                                    : "Candidate"}
                               </span>
                               <span className="rounded bg-slate-200/70 px-2 py-0.5 font-mono text-sm dark:bg-slate-800">
                                 {t.phase}
                               </span>
                               {isAiTurn && (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${
+                                    isAuditPeek
+                                      ? "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                      : "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                  }`}
+                                >
                                   <Bot size={14} />
-                                  AI辅助作答{qLabel ? ` · ${qLabel}` : ""}
+                                  {isAuditPeek ? "AI辅助生成（未直接发送）" : "AI辅助作答"}
+                                  {qLabel ? ` · ${qLabel}` : ""}
+                                  {srcLabel && !isAuditPeek ? `（${srcLabel}）` : ""}
                                 </span>
                               )}
                               {t.hint_level > 0 && (
@@ -518,7 +837,8 @@ export default function KaratSessionInspectorDrawer({
                             {isAiCode && (
                               <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
                                 <Bot size={14} />
-                                AI生成代码{qLabel ? ` · ${qLabel}` : ""}
+                                {aiCodeSourceLabel(sn.trigger_type, sn.ai_assist_source)}
+                                {qLabel ? ` · ${qLabel}` : ""}
                               </span>
                             )}
                             {sn.total_tests > 0 && (

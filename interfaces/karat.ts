@@ -234,6 +234,21 @@ export interface DebriefCoachMessage {
   created_at?: string;
 }
 
+export interface KaratIntegritySummary {
+  integrity_level: "high" | "medium" | "low";
+  integrity_label: string;
+  away_count: number;
+  away_total_seconds: number;
+  away_max_seconds: number;
+  external_paste_count: number;
+  external_paste_total_chars: number;
+  external_paste_max_chars: number;
+  prompt_copy_count: number;
+  suspicious_chain_count: number;
+  suspicious_chain_descriptions: string[];
+  audit_flags: string[];
+}
+
 export interface KaratEvaluationReport {
   session_uid: string;
   question_title: string;
@@ -267,6 +282,8 @@ export interface KaratEvaluationReport {
   transcript: TranscriptTurnItem[];
   hint_count: number;
   ai_assist_count?: number;
+  ai_assisted_parts?: number[];
+  integrity_summary?: KaratIntegritySummary;
   duration_used_seconds: number;
   evaluator_model: string;
   parent_comparison?: {
