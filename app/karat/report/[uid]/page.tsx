@@ -151,6 +151,9 @@ export default function KaratReportPage() {
   const [redoing, setRedoing] = useState(false);
   const [regeneratingDebrief, setRegeneratingDebrief] = useState(false);
   const [expandedPrompts, setExpandedPrompts] = useState<Record<number, boolean>>({});
+  const [expandedBuggyStarter, setExpandedBuggyStarter] = useState<
+    Record<number, boolean>
+  >({});
   const [copiedPart, setCopiedPart] = useState<number | null>(null);
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState<{
@@ -225,6 +228,7 @@ export default function KaratReportPage() {
             template_type: "standard_60",
             interview_language: targetLanguage ?? report.interview_language ?? "en",
             mode: report.mode,
+            coding_style: "random",
             language: report.language,
             redo_from_session_uid: report.session_uid,
           }),
@@ -458,6 +462,17 @@ export default function KaratReportPage() {
                 </span>
                 <span className="text-sm px-2.5 py-1 rounded-full bg-white/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium">
                   {report.mode === "exam" ? "全真无字幕模式" : "备考训练模式"}
+                </span>
+                <span
+                  className={`text-sm px-2.5 py-1 rounded-full border font-medium ${
+                    report.coding_style === "debug_modify"
+                      ? "bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300"
+                      : "bg-white/80 dark:bg-slate-900 border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  {report.coding_style === "debug_modify"
+                    ? "已有代码排错改造"
+                    : "从零递进实现"}
                 </span>
                 <span className="text-sm text-slate-500 flex items-center gap-1">
                   <Clock className="w-4 h-4" />
@@ -1109,6 +1124,38 @@ export default function KaratReportPage() {
                             ))}
                           </ul>
                         </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Original Buggy Legacy Code (Debug & Modify mode) */}
+                  {part.debug_starter_code && (
+                    <div className="rounded-xl border border-amber-500/30 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedBuggyStarter((prev) => ({
+                            ...prev,
+                            [part.part_number]: !prev[part.part_number],
+                          }))
+                        }
+                        className="w-full px-4 py-2.5 bg-amber-500/10 hover:bg-amber-500/15 flex items-center justify-between text-sm font-semibold text-amber-800 dark:text-amber-200 transition"
+                      >
+                        <span>
+                          {expandedBuggyStarter[part.part_number]
+                            ? "收起本 Part 原始带缺陷代码（排错起点）"
+                            : "展开查看本 Part 原始带缺陷代码（对照你修复了哪些 Bug）"}
+                        </span>
+                        {expandedBuggyStarter[part.part_number] ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+                      {expandedBuggyStarter[part.part_number] && (
+                        <pre className="p-4 bg-slate-950 text-amber-100 text-sm overflow-x-auto max-h-80 font-mono border-t border-amber-500/20">
+                          {part.debug_starter_code}
+                        </pre>
                       )}
                     </div>
                   )}

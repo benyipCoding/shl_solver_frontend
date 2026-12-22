@@ -245,7 +245,8 @@ export default function KaratSessionInspectorDrawer({
                 {s.email} · {s.domain.toUpperCase()} / {s.level.toUpperCase()} /{" "}
                 {s.language.toUpperCase()} ·{" "}
                 {s.interview_language === "zh" ? "全中文模拟" : "全英文模拟"} ·{" "}
-                {s.mode === "exam" ? "全真无字幕" : "训练模式"} · UID:{" "}
+                {s.mode === "exam" ? "全真无字幕" : "训练模式"} ·{" "}
+                {s.coding_style === "debug_modify" ? "已有代码排错改造" : "从零实现"} · UID:{" "}
                 <span className="font-mono">{s.session_uid.slice(0, 8)}</span>
               </p>
             )}

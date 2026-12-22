@@ -35,6 +35,7 @@ import { useVoiceRecorder } from "@/components/karat/hooks/useVoiceRecorder";
 import { InfoTooltip, KaratTooltip } from "@/components/karat/KaratTooltip";
 import {
   KaratAccent,
+  KaratCodingStylePreference,
   KaratDomain,
   KaratHistoryItem,
   KaratInterviewLanguage,
@@ -115,6 +116,8 @@ export default function KaratLobbyPage() {
   const [templateType, setTemplateType] =
     useState<KaratTemplateType>("standard_60");
   const [mode, setMode] = useState<KaratMode>("practice");
+  const [codingStyle, setCodingStyle] =
+    useState<KaratCodingStylePreference>("random");
   const [accent, setAccent] = useState<KaratAccent>("us");
   const [speechRate, setSpeechRate] = useState<KaratSpeechRate>("normal");
   const [language, setLanguage] = useState<KaratLanguage>("python");
@@ -246,6 +249,7 @@ export default function KaratLobbyPage() {
             template_type: templateType,
             interview_language: interviewLanguage,
             mode,
+            coding_style: codingStyle,
             accent,
             speech_rate: speechRate,
             language,
@@ -611,14 +615,76 @@ export default function KaratLobbyPage() {
 
               {/* CARD 3: Exam Parameters & Question Set (Balanced 2 rows x 3 cols) */}
               <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-3">
-                <div className="flex items-center gap-1.5">
-                  <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                    4. 考场参数
-                  </h2>
-                  <InfoTooltip
-                    title="考场参数与语音配置"
-                    content="自定义目标职级、时长模板、编程语言、面试官语音与指定套题；套题保持默认将优先为你匹配未刷过的新题。"
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      4. 考场参数
+                    </h2>
+                    <InfoTooltip
+                      title="考场参数与双代码题型"
+                      content="支持「随机抽签（默认）」「从零实现」与「已有代码排错改造」三种代码题型；全题库 48 套题均原生覆盖双题型，套题留空将优先匹配未刷过的新题。"
+                    />
+                  </div>
+
+                  {/* Compact Inline Dual Coding Style Selector (Zero extra vertical height) */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      代码题型
+                    </span>
+                    <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800/90 p-0.5 border border-slate-200 dark:border-slate-700 text-sm">
+                      <KaratTooltip
+                        title="随机抽签（默认 · 对标真实 Karat 盲抽）"
+                        content="开考时按 50% / 50% 随机抽取「从零递进实现」或「已有代码排错与改造」，最贴近真实 Karat 考场的不确定性。"
+                        delayMs={140}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCodingStyle("random")}
+                          className={`px-3 py-1 rounded-lg font-semibold transition ${
+                            codingStyle === "random"
+                              ? "bg-indigo-600 text-white shadow-sm"
+                              : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                          }`}
+                        >
+                          随机抽签
+                        </button>
+                      </KaratTooltip>
+                      <KaratTooltip
+                        title="从零递进实现（Greenfield）"
+                        content="空白函数模板起步，从 0 到 1 递进完成 Part 1 → Part 2 → Part 3 算法与工程编码。"
+                        delayMs={140}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCodingStyle("greenfield")}
+                          className={`px-3 py-1 rounded-lg font-semibold transition ${
+                            codingStyle === "greenfield"
+                              ? "bg-emerald-600 text-white shadow-sm"
+                              : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                          }`}
+                        >
+                          从零实现
+                        </button>
+                      </KaratTooltip>
+                      <KaratTooltip
+                        title="已有代码排错与改造（Debug & Modify）"
+                        content="编辑器预置前任同事编写的含缺陷初版代码，考察快速读懂陌生代码、跑单测定位根因 Bug 与增量改造能力。"
+                        delayMs={140}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCodingStyle("debug_modify")}
+                          className={`px-3 py-1 rounded-lg font-semibold transition ${
+                            codingStyle === "debug_modify"
+                              ? "bg-amber-600 text-white shadow-sm"
+                              : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                          }`}
+                        >
+                          排错与改造
+                        </button>
+                      </KaratTooltip>
+                    </div>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="space-y-1.5">
@@ -888,7 +954,12 @@ export default function KaratLobbyPage() {
                     </span>
                     <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">
                       {interviewLanguage === "zh" ? "全中文" : "全英文"} ·{" "}
-                      {mode === "practice" ? "带字幕" : "无字幕"}
+                      {mode === "practice" ? "带字幕" : "无字幕"} ·{" "}
+                      {codingStyle === "random"
+                        ? "随机抽签"
+                        : codingStyle === "debug_modify"
+                          ? "排错与改造"
+                          : "从零实现"}
                     </span>
                     {currentTemplateOption && (
                       <span className="px-2.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold">
@@ -1080,6 +1151,11 @@ export default function KaratLobbyPage() {
                                         ? "中文"
                                         : "EN"}
                                     </span>
+                                    {item.coding_style === "debug_modify" && (
+                                      <span className="px-1.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium">
+                                        排错改造
+                                      </span>
+                                    )}
                                     {item.parent_session_uid && (
                                       <span className="px-1.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300">
                                         Redo

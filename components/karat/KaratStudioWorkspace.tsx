@@ -474,9 +474,13 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             });
           }
           toast.success(
-            isZh
-              ? `已解锁 Coding Part ${upd.unlocked_part}，请先读题并用中文口述思路`
-              : `已解锁 Coding Part ${upd.unlocked_part}，请先阅读英文题干并用英文复述思路`
+            session.coding_style === "debug_modify"
+              ? isZh
+                ? `已解锁 Part ${upd.unlocked_part}（已有代码排错改造），请先阅读预置代码并运行测试定位问题`
+                : `Unlocked Part ${upd.unlocked_part} (Debug & Modify) — inspect the pre-loaded code and run Sample Tests first`
+              : isZh
+                ? `已解锁 Coding Part ${upd.unlocked_part}，请先读题并用中文口述思路`
+                : `已解锁 Coding Part ${upd.unlocked_part}，请先阅读英文题干并用英文复述思路`
           );
         }
       } else if (event === "empty_speech") {
@@ -1061,6 +1065,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   };
 
   const isExamMode = session.mode === "exam";
+  const isDebugModify = session.coding_style === "debug_modify";
   const timeDanger = remainingSec <= 300;
   const timeWarn = remainingSec <= 600 && !timeDanger;
 
@@ -1100,6 +1105,20 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               }`}
             >
               {isExamMode ? "Exam 全真模式" : "Practice 训练模式"}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded text-sm font-medium border ${
+                isDebugModify
+                  ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                  : "bg-slate-800 text-slate-300 border-slate-700"
+              }`}
+              title={
+                isDebugModify
+                  ? "本场抽中「已有代码理解、排错与改造」题型：编辑器预置含缺陷代码，需先读码排错再增量改造"
+                  : "本场抽中「从零递进实现」题型：从空白模板逐步完成三阶段编码"
+              }
+            >
+              {isDebugModify ? "排错与改造" : "从零实现"}
             </span>
           </div>
         </div>
@@ -1309,12 +1328,30 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 </div>
               ) : activePartObj ? (
                 <div className="space-y-4">
-                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-3.5 py-2.5 text-sm text-emerald-200 leading-relaxed">
-                    <span className="font-semibold text-emerald-300">本关流程：</span>
-                    ① 先口述解题思路 ➔ ② 面试官确认放行后直接在右侧写代码 ➔ ③ 写完点右上角{" "}
-                    <span className="font-semibold text-white">Run Sample Tests</span>{" "}
-                    自动验收并解锁下一问
-                  </div>
+                  {isDebugModify ? (
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 px-3.5 py-3 text-sm text-amber-100 leading-relaxed space-y-1.5">
+                      <div>
+                        <span className="font-bold text-amber-300">
+                          本关题型 · 已有代码排错与改造：
+                        </span>
+                        ① 先通读右侧预置的初版代码，并点右上角{" "}
+                        <span className="font-semibold text-white">Run Sample Tests</span>{" "}
+                        查看失败用例 ➔ ② 向面试官口述定位到的 Bug 根因与修改方案 ➔ ③ 修复/改造代码全通后答复杂度解锁下一问
+                      </div>
+                      {activePartObj.debug_task_note && (
+                        <p className="text-amber-200/90 border-t border-amber-500/20 pt-1.5">
+                          {activePartObj.debug_task_note}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-3.5 py-2.5 text-sm text-emerald-200 leading-relaxed">
+                      <span className="font-semibold text-emerald-300">本关流程：</span>
+                      ① 先口述解题思路 ➔ ② 面试官确认放行后直接在右侧写代码 ➔ ③ 写完点右上角{" "}
+                      <span className="font-semibold text-white">Run Sample Tests</span>{" "}
+                      自动验收并解锁下一问
+                    </div>
+                  )}
                   <h2 className="text-lg font-bold text-white tracking-tight">
                     {activePartObj.title}
                   </h2>
@@ -1567,7 +1604,11 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 onClick={handleResetStarterCode}
                 disabled={session.unlocked_part < 1}
                 className="px-2 py-1 rounded text-sm text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1 transition"
-                title="重置当前 Part 模板代码"
+                title={
+                  isDebugModify
+                    ? "重置为当前 Part 初始预置代码（带缺陷原版）"
+                    : "重置当前 Part 模板代码"
+                }
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset

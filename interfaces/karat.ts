@@ -3,6 +3,8 @@ export type KaratLevel = "junior" | "mid" | "senior";
 export type KaratTemplateType = "standard_60" | "coding_50" | "sprint_30";
 export type KaratInterviewLanguage = "en" | "zh";
 export type KaratMode = "practice" | "exam";
+export type KaratCodingStyle = "greenfield" | "debug_modify";
+export type KaratCodingStylePreference = "random" | "greenfield" | "debug_modify";
 export type KaratAccent = "us" | "uk" | "in" | "au";
 export type KaratSpeechRate = "slow" | "normal" | "fast";
 export type KaratLanguage = "python" | "javascript" | "typescript" | "java" | "go" | "sql";
@@ -45,6 +47,12 @@ export interface KaratOptionsResponse {
     label: string;
     subtitle: string;
   }[];
+  coding_styles?: {
+    key: KaratCodingStylePreference;
+    label: string;
+    short_label: string;
+    subtitle: string;
+  }[];
   levels: { key: KaratLevel; label: string }[];
   templates: KaratTemplateOption[];
   accents: { key: KaratAccent; label: string }[];
@@ -68,6 +76,7 @@ export interface PublicCodingPartView {
   prompt_markdown_en: string;
   glossary_en: Record<string, string>;
   starter_code: Record<string, string>;
+  debug_task_note?: string;
   visible_test_count: number;
 }
 
@@ -93,6 +102,7 @@ export interface KaratSessionDetail {
   template_type: KaratTemplateType;
   interview_language: KaratInterviewLanguage;
   mode: KaratMode;
+  coding_style?: KaratCodingStyle;
   accent: KaratAccent;
   speech_rate: KaratSpeechRate;
   language: KaratLanguage;
@@ -145,6 +155,7 @@ export interface KaratHistoryItem {
   template_type: KaratTemplateType;
   interview_language: KaratInterviewLanguage;
   mode: KaratMode;
+  coding_style?: KaratCodingStyle;
   language: KaratLanguage;
   phase: string;
   hint_count: number;
@@ -191,6 +202,7 @@ export interface PartBreakdownItem {
   hidden_passed: number;
   hidden_total: number;
   prompt_markdown?: string;
+  debug_starter_code?: string;
   candidate_code: string;
   reference_solution: string;
   expected_complexity: Record<string, string>;
@@ -256,6 +268,7 @@ export interface KaratEvaluationReport {
   level: KaratLevel;
   interview_language: KaratInterviewLanguage;
   mode: KaratMode;
+  coding_style?: KaratCodingStyle;
   language: KaratLanguage;
   karat_recommendation:
     | "Fast Track"

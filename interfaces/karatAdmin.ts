@@ -88,6 +88,7 @@ export interface KaratAdminOverview {
   recommendation_breakdown: KaratBreakdownBucket[];
   interview_language_breakdown: KaratBreakdownBucket[];
   mode_breakdown: KaratBreakdownBucket[];
+  coding_style_breakdown?: KaratBreakdownBucket[];
   programming_language_breakdown: KaratBreakdownBucket[];
   daily_trend: KaratDailyPoint[];
   top_learners: KaratTopLearnerItem[];
@@ -106,6 +107,7 @@ export interface KaratAdminSessionItem {
   template_type: string;
   interview_language: string;
   mode: string;
+  coding_style?: string;
   language: string;
   phase: string;
   unlocked_part: number;

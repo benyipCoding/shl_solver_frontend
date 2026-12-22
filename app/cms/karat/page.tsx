@@ -804,8 +804,8 @@ export default function KaratAdminCmsPage() {
                     </div>
                   )}
 
-                  {/* Quick Mode & Language Mix */}
-                  <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+                  {/* Quick Mode, Language & Coding Style Mix */}
+                  <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3 dark:border-slate-800">
                     <div className="space-y-1.5 text-sm">
                       <p className="font-semibold text-slate-500">
                         中文 vs 英文模拟
@@ -827,6 +827,22 @@ export default function KaratAdminCmsPage() {
                         训练 vs 全真模式
                       </p>
                       {overview.mode_breakdown.map((b) => (
+                        <div
+                          key={b.key}
+                          className="flex items-center justify-between"
+                        >
+                          <span>{b.label.split(" ")[0]}</span>
+                          <span className="font-mono font-semibold">
+                            {b.count} ({b.percentage}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="space-y-1.5 text-sm">
+                      <p className="font-semibold text-slate-500">
+                        代码题型分布
+                      </p>
+                      {(overview.coding_style_breakdown ?? []).map((b) => (
                         <div
                           key={b.key}
                           className="flex items-center justify-between"
@@ -1634,6 +1650,11 @@ export default function KaratAdminCmsPage() {
                                   ? "中文"
                                   : "EN"}
                               </span>
+                              {item.coding_style === "debug_modify" && (
+                                <span className="rounded bg-amber-500/15 px-1.5 font-medium text-amber-700 dark:text-amber-300">
+                                  排错改造
+                                </span>
+                              )}
                               {item.is_redo && (
                                 <span className="rounded bg-violet-500/15 px-1.5 text-violet-600 dark:text-violet-300">
                                   Redo
