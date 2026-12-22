@@ -20,11 +20,18 @@ import {
   Clock,
   Code2,
   Copy,
+  Download,
+  ExternalLink,
+  FileCode2,
   Languages,
   Lightbulb,
+  Link2,
+  Link2Off,
   Loader2,
   MessageSquareText,
+  Printer,
   RefreshCw,
+  Share2,
   Sparkles,
   Target,
   TrendingUp,
@@ -39,7 +46,12 @@ import { useFetch } from "@/context/FetchContext";
 import {
   DebriefCoachMessage,
   KaratEvaluationReport,
+  KaratShareStatus,
 } from "@/interfaces/karat";
+import {
+  downloadKaratReportMarkdown,
+  printKaratReportAsPdf,
+} from "@/utils/karatReportExport";
 
 const DIMENSION_LABELS: Record<string, { label: string; desc: string }> = {
   problem_solving: {
@@ -51,8 +63,8 @@ const DIMENSION_LABELS: Record<string, { label: string; desc: string }> = {
     desc: "代码可运行性、隐藏用例通过率与清晰度",
   },
   complexity_analysis: {
-    label: "Complexity & Trade-offs",
-    desc: "时间/空间复杂度分析与领域问答深度",
+    label: "Technical Discussion & Trade-offs",
+    desc: "技术问答深度、工程权衡与边界思考",
   },
   autonomy_pacing: {
     label: "Autonomy & Pacing",
@@ -156,6 +168,10 @@ export default function KaratReportPage() {
   >({});
   const [copiedPart, setCopiedPart] = useState<number | null>(null);
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [pendingCoachPrompt, setPendingCoachPrompt] = useState<{
     text: string;
     focusContext?: string;
@@ -225,7 +241,7 @@ export default function KaratReportPage() {
           body: JSON.stringify({
             domain: report.domain,
             level: report.level,
-            template_type: "standard_60",
+            template_type: report.template_type || "coding_1",
             interview_language: targetLanguage ?? report.interview_language ?? "en",
             mode: report.mode,
             coding_style: "random",
@@ -356,6 +372,116 @@ export default function KaratReportPage() {
     }
   };
 
+  const buildShareUrl = (token?: string | null): string => {
+    if (!token || typeof window === "undefined") return "";
+    return `${window.location.origin}/karat/shared/${token}`;
+  };
+
+  const handleToggleOrEnableShare = async () => {
+    if (!report || shareBusy) return;
+    if (report.is_shared && report.share_token) {
+      setShareOpen((v) => !v);
+      return;
+    }
+    setShareBusy(true);
+    try {
+      const res = await customFetch(
+        `/api/karat/sessions/${report.session_uid}/share`,
+        { method: "POST" },
+        true
+      );
+      const data = (await res.json()) as KaratShareStatus & { error?: string };
+      if (!res.ok || !data.share_token) {
+        toast.error(data.error || "生成分享链接失败");
+        return;
+      }
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              is_shared: true,
+              share_token: data.share_token,
+              shared_at: data.shared_at ?? null,
+            }
+          : prev
+      );
+      setShareOpen(true);
+      const url = buildShareUrl(data.share_token);
+      if (url) {
+        try {
+          await navigator.clipboard.writeText(url);
+          setCopiedShareLink(true);
+          setTimeout(() => setCopiedShareLink(false), 2000);
+          toast.success("已开启只读分享，链接已复制到剪贴板");
+        } catch {
+          toast.success("已开启只读分享链接");
+        }
+      }
+    } catch {
+      toast.error("开启分享失败，请重试");
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const handleCopyShareUrl = async () => {
+    const url = buildShareUrl(report?.share_token);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShareLink(true);
+      toast.success("分享链接已复制");
+      setTimeout(() => setCopiedShareLink(false), 1800);
+    } catch {
+      toast.error("复制失败，请手动复制");
+    }
+  };
+
+  const handleRevokeShare = async () => {
+    if (!report || shareBusy) return;
+    setShareBusy(true);
+    try {
+      const res = await customFetch(
+        `/api/karat/sessions/${report.session_uid}/share`,
+        { method: "DELETE" },
+        true
+      );
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || "关闭分享失败");
+        return;
+      }
+      setReport((prev) =>
+        prev
+          ? { ...prev, is_shared: false, share_token: null, shared_at: null }
+          : prev
+      );
+      setShareOpen(false);
+      toast.success("已关闭分享，原链接立即失效");
+    } catch {
+      toast.error("关闭分享失败");
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const handleExportPdf = () => {
+    if (!report) return;
+    setExportMenuOpen(false);
+    try {
+      printKaratReportAsPdf(report);
+    } catch {
+      toast.error("唤起 PDF 打印失败");
+    }
+  };
+
+  const handleExportMarkdown = () => {
+    if (!report) return;
+    setExportMenuOpen(false);
+    downloadKaratReportMarkdown(report);
+    toast.success("已导出 Markdown 报告");
+  };
+
   if (loading || pendingEval) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 flex flex-col items-center justify-center p-6 text-center space-y-4">
@@ -415,7 +541,78 @@ export default function KaratReportPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Share Read-Only Link Button */}
+            <button
+              type="button"
+              onClick={handleToggleOrEnableShare}
+              disabled={shareBusy}
+              className={`px-3 py-2 rounded-lg text-sm font-semibold border flex items-center gap-1.5 transition ${
+                report.is_shared
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                  : "bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              }`}
+              title="生成免登录的只读分享链接发给同事或面试官查看，可随时关闭"
+            >
+              {shareBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Share2 className="w-4 h-4" />
+              )}
+              {report.is_shared ? "已开启分享" : "分享结果"}
+            </button>
+
+            {/* Export PDF / Markdown Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-semibold flex items-center gap-1.5 transition"
+              >
+                <Download className="w-4 h-4" />
+                导出报告
+                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              </button>
+              {exportMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setExportMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2 w-60 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 z-50 space-y-1">
+                    <button
+                      type="button"
+                      onClick={handleExportPdf}
+                      className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-start gap-2.5 transition"
+                    >
+                      <Printer className="w-4 h-4 text-indigo-500 mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-sm font-semibold">导出 PDF / 打印</div>
+                        <div className="text-sm text-slate-500">
+                          白底 A4 完整排版报告
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportMarkdown}
+                      className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-start gap-2.5 transition"
+                    >
+                      <FileCode2 className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" />
+                      <div>
+                        <div className="text-sm font-semibold">
+                          导出 Markdown (.md)
+                        </div>
+                        <div className="text-sm text-slate-500">
+                          适合飞书 / Notion / 归档
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
             {report.interview_language === "zh" && (
               <button
                 onClick={() => handleRedo("en")}
@@ -447,6 +644,61 @@ export default function KaratReportPage() {
       </nav>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {/* Inline Active Share Link Management Bar */}
+        {shareOpen && report.is_shared && report.share_token && (
+          <section className="rounded-2xl border border-emerald-500/35 bg-emerald-500/5 px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-sm">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                <Link2 className="w-4 h-4 shrink-0" />
+                只读分享链接已生效（无需登录即可查看，已自动隐藏你的邮箱与 AI 私教对话）
+              </div>
+              <input
+                type="text"
+                readOnly
+                value={buildShareUrl(report.share_token)}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full rounded-lg border border-emerald-500/30 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-sm text-slate-700 dark:text-slate-200 focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyShareUrl}
+                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-1.5 transition"
+              >
+                {copiedShareLink ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    已复制
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    复制链接
+                  </>
+                )}
+              </button>
+              <a
+                href={`/karat/shared/${report.share_token}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold flex items-center gap-1.5 transition"
+              >
+                <ExternalLink className="w-4 h-4" />
+                预览
+              </a>
+              <button
+                type="button"
+                onClick={handleRevokeShare}
+                disabled={shareBusy}
+                className="px-3 py-2 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-sm font-semibold flex items-center gap-1.5 transition"
+              >
+                <Link2Off className="w-4 h-4" />
+                关闭分享
+              </button>
+            </div>
+          </section>
+        )}
         {/* Hero Score & Karat 4-Tier Alignment Card */}
         <section className={`rounded-2xl border p-6 shadow-sm ${tier.border}`}>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -997,12 +1249,6 @@ export default function KaratReportPage() {
                       <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 font-mono">
                         隐藏用例 {part.hidden_passed}/{part.hidden_total}
                       </span>
-                      {part.expected_complexity?.time && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-mono">
-                          Time {part.expected_complexity.time} · Space{" "}
-                          {part.expected_complexity.space}
-                        </span>
-                      )}
                       <button
                         onClick={() =>
                           handleAskCoachAbout(

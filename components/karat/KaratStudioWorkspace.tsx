@@ -69,13 +69,40 @@ interface Props {
   initialSession: KaratSessionDetail;
 }
 
-const PHASE_STEPS = [
-  { key: "DISCUSSION", label: "Discussion" },
-  { key: "CODING_P1", label: "Part 1" },
-  { key: "CODING_P2", label: "Part 2" },
-  { key: "CODING_P3", label: "Part 3" },
-  { key: "WRAP_UP", label: "Wrap-Up" },
-];
+function formatTestValue(val: unknown): string {
+  if (val === undefined) return "undefined";
+  try {
+    const compact = JSON.stringify(val);
+    if (compact !== undefined && compact.length <= 72) {
+      return compact;
+    }
+    return JSON.stringify(val, null, 2);
+  } catch {
+    return String(val);
+  }
+}
+
+function formatFunctionCall(fnName: string, args: unknown[]): string {
+  if (!args || args.length === 0) return `${fnName}()`;
+  const compactArgs = args.map((a) => {
+    try {
+      return JSON.stringify(a);
+    } catch {
+      return String(a);
+    }
+  });
+  const singleLine = `${fnName}(${compactArgs.join(", ")})`;
+  if (singleLine.length <= 76) return singleLine;
+  const indented = args
+    .map((a) =>
+      formatTestValue(a)
+        .split("\n")
+        .map((line) => `  ${line}`)
+        .join("\n")
+    )
+    .join(",\n");
+  return `${fnName}(\n${indented}\n)`;
+}
 
 function formatClock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -675,7 +702,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
         if (next === 300 && !firedCheckpointsRef.current.has("5min")) {
           firedCheckpointsRef.current.add("5min");
           sendProactiveEvent("TIME_CHECKPOINT", {
-            note: "Only 5 minutes remaining. Wrap up current part and ask complexity soon.",
+            note: "Only 5 minutes remaining. Wrap up current part soon.",
           });
         }
         return next;
@@ -874,7 +901,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       } else {
         toast(`样例通过 ${data.passed_tests}/${data.total_tests}`, { icon: "🧪" });
       }
-      // Notify AI Interviewer so it reacts naturally (asks complexity or helps debug)
+      // Notify AI Interviewer so it reacts naturally (unlocks next part / wraps up / helps debug)
       sendProactiveEvent("PART_SUBMITTED", {
         passed_tests: data.passed_tests,
         total_tests: data.total_tests,
@@ -984,7 +1011,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
   const handleManualSkipStage = () => {
     const ok = window.confirm(
-      "正常考试流程由 AI 面试官自动把控推进（聊完思路直接在右侧写代码、跑通 Run Sample Tests 后答完复杂度即自动解锁下一题）。\n\n确定要手动跳过当前环节吗？"
+      "正常考试流程由 AI 面试官自动把控推进（聊完思路直接在右侧写代码，跑通 Run Sample Tests 后即自动推进下一环节）。\n\n确定要手动跳过当前环节吗？"
     );
     if (!ok) return;
     sendProactiveEvent("ADVANCE_PHASE");
@@ -1032,7 +1059,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       }
 
       setEvalMessage(
-        "AI 考官正在综合评估隐藏用例、复杂度分析与全英文沟通表现（约 15–30 秒）..."
+        "AI 考官正在综合评估隐藏用例、代码质量与沟通表现（约 15–30 秒）..."
       );
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 2500));
@@ -1068,6 +1095,31 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   const isDebugModify = session.coding_style === "debug_modify";
   const timeDanger = remainingSec <= 300;
   const timeWarn = remainingSec <= 600 && !timeDanger;
+
+  const phaseSteps = useMemo(() => {
+    const steps: { key: string; label: string; partNum?: number }[] = [];
+    if (session.total_discussions > 0 || session.phase === "DISCUSSION") {
+      steps.push({ key: "DISCUSSION", label: "Discussion" });
+    }
+    const partCount = Math.max(1, session.total_parts || 1);
+    for (let p = 1; p <= partCount; p += 1) {
+      steps.push({
+        key: `CODING_P${p}`,
+        label: partCount === 1 ? "Coding" : `Part ${p}`,
+        partNum: p,
+      });
+    }
+    steps.push({ key: "WRAP_UP", label: "Wrap-Up" });
+    return steps;
+  }, [session.phase, session.total_discussions, session.total_parts]);
+
+  const caseResultByName = useMemo(() => {
+    const map: Record<string, { passed: boolean }> = {};
+    for (const c of execResult?.cases || []) {
+      map[c.name] = { passed: c.passed };
+    }
+    return map;
+  }, [execResult]);
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-950 text-slate-100 select-none">
@@ -1114,8 +1166,8 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               }`}
               title={
                 isDebugModify
-                  ? "本场抽中「已有代码理解、排错与改造」题型：编辑器预置含缺陷代码，需先读码排错再增量改造"
-                  : "本场抽中「从零递进实现」题型：从空白模板逐步完成三阶段编码"
+                  ? "本场抽中「已有代码排错与改造」题型：编辑器预置含缺陷代码，需先读码排错再修复"
+                  : `本场抽中「从零实现」题型：从空白模板完成本场 ${Math.max(1, session.total_parts || 1)} 道代码题`
               }
             >
               {isDebugModify ? "排错与改造" : "从零实现"}
@@ -1123,15 +1175,15 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           </div>
         </div>
 
-        {/* Phase Stepper */}
+        {/* Phase Stepper (Dynamically sized to 1~3 coding parts) */}
         <div className="hidden xl:flex items-center gap-1.5 text-sm">
-          {PHASE_STEPS.map((step, i) => {
+          {phaseSteps.map((step, i) => {
             const active = session.phase === step.key;
             const passed =
               (step.key === "DISCUSSION" && session.unlocked_part >= 1) ||
-              (step.key === "CODING_P1" && session.unlocked_part >= 2) ||
-              (step.key === "CODING_P2" && session.unlocked_part >= 3) ||
-              (step.key === "CODING_P3" && session.phase === "WRAP_UP");
+              (step.partNum !== undefined &&
+                (session.unlocked_part > step.partNum ||
+                  session.phase === "WRAP_UP"));
             return (
               <React.Fragment key={step.key}>
                 <span
@@ -1145,7 +1197,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                 >
                   {step.label}
                 </span>
-                {i < PHASE_STEPS.length - 1 && (
+                {i < phaseSteps.length - 1 && (
                   <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
                 )}
               </React.Fragment>
@@ -1329,37 +1381,180 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
               ) : activePartObj ? (
                 <div className="space-y-4">
                   {isDebugModify ? (
-                    <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 px-3.5 py-3 text-sm text-amber-100 leading-relaxed space-y-1.5">
-                      <div>
-                        <span className="font-bold text-amber-300">
-                          本关题型 · 已有代码排错与改造：
-                        </span>
-                        ① 先通读右侧预置的初版代码，并点右上角{" "}
-                        <span className="font-semibold text-white">Run Sample Tests</span>{" "}
-                        查看失败用例 ➔ ② 向面试官口述定位到的 Bug 根因与修改方案 ➔ ③ 修复/改造代码全通后答复杂度解锁下一问
-                      </div>
-                      {activePartObj.debug_task_note && (
-                        <p className="text-amber-200/90 border-t border-amber-500/20 pt-1.5">
-                          {activePartObj.debug_task_note}
-                        </p>
-                      )}
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-1.5 text-sm text-amber-100 flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-amber-300 shrink-0">
+                        {isZh ? "排错改造：" : "Debug & Modify:"}
+                      </span>
+                      <span>
+                        {isZh
+                          ? "右侧已预置含缺陷代码，先跑 Sample Tests 定位问题再修复。"
+                          : "Fix the pre-loaded buggy code on the right and pass Sample Tests."}
+                      </span>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/25 px-3.5 py-2.5 text-sm text-emerald-200 leading-relaxed">
-                      <span className="font-semibold text-emerald-300">本关流程：</span>
-                      ① 先口述解题思路 ➔ ② 面试官确认放行后直接在右侧写代码 ➔ ③ 写完点右上角{" "}
-                      <span className="font-semibold text-white">Run Sample Tests</span>{" "}
-                      自动验收并解锁下一问
+                    <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/20 px-3 py-1.5 text-sm text-emerald-100 flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-emerald-300 shrink-0">
+                        {isZh ? "流程：" : "Flow:"}
+                      </span>
+                      <span>
+                        {isZh
+                          ? "简述思路 ➔ 右侧编码 ➔ 点 Run Sample Tests 验收。"
+                          : "Share approach ➔ Code on the right ➔ Click Run Sample Tests."}
+                      </span>
                     </div>
                   )}
-                  <h2 className="text-lg font-bold text-white tracking-tight">
-                    {activePartObj.title}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-bold text-white tracking-tight">
+                      {activePartObj.title}
+                    </h2>
+                    {session.total_parts < 3 &&
+                      activePartObj.source_part_number && (
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/35 text-indigo-300 text-sm font-medium shrink-0">
+                          {isZh
+                            ? `抽中变体 · Part ${activePartObj.source_part_number}`
+                            : `Drawn Variant · Part ${activePartObj.source_part_number}`}
+                        </span>
+                      )}
+                  </div>
+
+                  {activePartObj.shared_context_markdown && (
+                    <details
+                      key={`ctx-${activePartObj.part_number}-${activePartObj.source_part_number}`}
+                      open={Boolean(activePartObj.shared_context_auto_open)}
+                      className="rounded-xl border border-sky-500/30 bg-sky-950/20 px-3.5 py-2.5 text-sm"
+                    >
+                      <summary className="cursor-pointer font-semibold text-sky-300 select-none">
+                        {isZh
+                          ? "公共背景与输入格式约定（本变体共用同场景基础设定，点击展开/收起）"
+                          : "Shared Scenario & Input Schema Reference (Click to expand/collapse)"}
+                      </summary>
+                      <div className="mt-2.5 pt-2.5 border-t border-sky-500/20 prose prose-invert prose-sm max-w-none prose-pre:bg-slate-900 prose-pre:border prose-pre:border-slate-800 prose-code:text-sky-200 text-slate-300 leading-relaxed">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {activePartObj.shared_context_markdown}
+                        </ReactMarkdown>
+                      </div>
+                    </details>
+                  )}
+
                   <div className="prose prose-invert prose-base max-w-none prose-pre:bg-slate-900 prose-pre:border prose-pre:border-slate-800 prose-code:text-emerald-300 prose-headings:text-slate-100 text-slate-200 leading-relaxed">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
                       {activePartObj.prompt_markdown_en}
                     </ReactMarkdown>
                   </div>
+
+                  {/* Visible Sample Test Cases & Expected Outputs (Real Karat CoderPad Style) */}
+                  {(activePartObj.visible_tests?.length ?? 0) > 0 && (
+                    <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-emerald-300 tracking-wide">
+                          {isZh
+                            ? `样例测试用例与预期输出（共 ${activePartObj.visible_tests!.length} 组）`
+                            : `Sample Test Cases & Expected Output (${activePartObj.visible_tests!.length})`}
+                        </span>
+                        <span className="text-sm text-slate-400">
+                          {isZh
+                            ? "Run Sample Tests 实际校验用例"
+                            : "Verified by Run Sample Tests"}
+                        </span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {activePartObj.visible_tests!.map((tc, idx) => {
+                          const fnName =
+                            activePartObj.entry_function?.[language] ||
+                            Object.values(activePartObj.entry_function || {})[0] ||
+                            "solution";
+                          const runStatus = caseResultByName[tc.name];
+                          return (
+                            <div
+                              key={`${tc.name}-${idx}`}
+                              className="rounded-xl border border-slate-800 bg-slate-900/75 p-3 space-y-2 text-sm"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono font-semibold shrink-0">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="font-mono text-slate-200 font-medium truncate">
+                                    {tc.name}
+                                  </span>
+                                  {tc.unordered && (
+                                    <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                                      {isZh ? "顺序无关" : "Order-insensitive"}
+                                    </span>
+                                  )}
+                                </div>
+                                {runStatus && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold shrink-0 ${
+                                      runStatus.passed
+                                        ? "bg-emerald-500/15 text-emerald-300"
+                                        : "bg-rose-500/15 text-rose-300"
+                                    }`}
+                                  >
+                                    {runStatus.passed ? (
+                                      <>
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        Passed
+                                      </>
+                                    ) : (
+                                      <>
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        Failed
+                                      </>
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+
+                              {tc.mode === "function" && (
+                                <div className="space-y-1">
+                                  <div className="text-slate-400 font-medium">
+                                    {isZh ? "输入调用：" : "Input Call:"}
+                                  </div>
+                                  <pre className="rounded-lg bg-slate-950 border border-slate-800/90 px-3 py-2 font-mono text-sm text-sky-200 overflow-x-auto whitespace-pre-wrap break-all">
+                                    {formatFunctionCall(fnName, tc.args || [])}
+                                  </pre>
+                                </div>
+                              )}
+
+                              {tc.mode === "script" && tc.script_snippet && (
+                                <div className="space-y-1">
+                                  <div className="text-slate-400 font-medium">
+                                    {isZh ? "测试调用脚本：" : "Test Script:"}
+                                  </div>
+                                  <pre className="rounded-lg bg-slate-950 border border-slate-800/90 px-3 py-2 font-mono text-sm text-sky-200 overflow-x-auto whitespace-pre-wrap">
+                                    {tc.script_snippet}
+                                  </pre>
+                                </div>
+                              )}
+
+                              {tc.mode === "sql" && tc.sql_setup_preview && (
+                                <details className="rounded-lg bg-slate-950 border border-slate-800/90 px-3 py-2">
+                                  <summary className="cursor-pointer text-slate-300 font-medium">
+                                    {isZh
+                                      ? "查看本用例建表与测试数据（SQL Fixture）"
+                                      : "Inspect SQL Table Schema & Seed Data"}
+                                  </summary>
+                                  <pre className="mt-2 pt-2 border-t border-slate-800 font-mono text-sm text-sky-200 overflow-x-auto whitespace-pre-wrap">
+                                    {tc.sql_setup_preview}
+                                  </pre>
+                                </details>
+                              )}
+
+                              <div className="space-y-1">
+                                <div className="text-slate-400 font-medium">
+                                  {isZh ? "预期输出：" : "Expected Output:"}
+                                </div>
+                                <pre className="rounded-lg bg-emerald-950/25 border border-emerald-500/25 px-3 py-2 font-mono text-sm text-emerald-200 overflow-x-auto whitespace-pre-wrap break-all">
+                                  {formatTestValue(tc.expected)}
+                                </pre>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Practice Mode English-to-English Glossary */}
                   {!isExamMode &&

@@ -10,15 +10,19 @@ import {
   Bot,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   Filter,
   Gauge,
   Headphones,
+  Link2,
   LoaderCircle,
   MessageSquareText,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
+  Share2,
   Sparkles,
   TrendingUp,
   Users,
@@ -40,12 +44,20 @@ import {
 } from "@/components/cms/table-utils";
 import { formatDateTime, formatNumber } from "@/components/cms/format";
 import {
+  KaratEvaluationReport,
+  KaratShareStatus,
+} from "@/interfaces/karat";
+import {
   KaratAdminOverview,
   KaratAdminQuestionSetItem,
   KaratAdminSessionDetail,
   KaratAdminSessionItem,
   KaratAdminSessionListResponse,
 } from "@/interfaces/karatAdmin";
+import {
+  downloadKaratReportMarkdown,
+  printKaratReportAsPdf,
+} from "@/utils/karatReportExport";
 
 const DOMAIN_LABELS: Record<string, string> = {
   backend: "后端工程",
@@ -59,7 +71,7 @@ const DOMAIN_LABELS: Record<string, string> = {
 const DIM_LABELS: Record<string, string> = {
   problem_solving: "需求拆解 & 方案设计",
   working_code: "可运行代码 & 隐藏用例",
-  complexity_analysis: "复杂度分析 & 权衡",
+  complexity_analysis: "技术问答 & 工程权衡",
   autonomy_pacing: "独立解题 & 节奏掌控",
   english_communication: "口语表达 & 长题干审题",
 };
@@ -160,6 +172,8 @@ export default function KaratAdminCmsPage() {
   const [drawerDetail, setDrawerDetail] =
     useState<KaratAdminSessionDetail | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [shareBusyUid, setShareBusyUid] = useState<string | null>(null);
+  const [exportBusyUid, setExportBusyUid] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -283,6 +297,157 @@ export default function KaratAdminCmsPage() {
         setDrawerError("拉取场次详情异常");
       } finally {
         setDrawerLoading(false);
+      }
+    },
+    [customFetch]
+  );
+
+  const syncShareStateInUi = useCallback(
+    (sessionUid: string, status: KaratShareStatus) => {
+      setSessionsData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((it) =>
+                it.session_uid === sessionUid
+                  ? {
+                      ...it,
+                      is_shared: status.is_shared,
+                      share_token: status.share_token ?? null,
+                      shared_at: status.shared_at ?? null,
+                    }
+                  : it
+              ),
+            }
+          : prev
+      );
+      setDrawerDetail((prev) =>
+        prev && prev.session.session_uid === sessionUid
+          ? {
+              ...prev,
+              session: {
+                ...prev.session,
+                is_shared: status.is_shared,
+                share_token: status.share_token ?? null,
+                shared_at: status.shared_at ?? null,
+              },
+            }
+          : prev
+      );
+    },
+    []
+  );
+
+  const handleAdminEnableOrCopyShare = useCallback(
+    async (sessionUid: string, existingToken?: string | null) => {
+      if (existingToken && typeof window !== "undefined") {
+        const url = `${window.location.origin}/karat/shared/${existingToken}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          toast.success("已复制公开只读分享链接");
+        } catch {
+          toast.success(`分享链接：${url}`);
+        }
+        return;
+      }
+      setShareBusyUid(sessionUid);
+      try {
+        const res = await customFetch(
+          `/api/admin/karat/sessions/${encodeURIComponent(sessionUid)}/share`,
+          { method: "POST" },
+          true
+        );
+        const payload = await res.json();
+        if (!res.ok || (payload?.code && payload.code !== 200)) {
+          toast.error(payload?.message || payload?.error || "开启分享失败");
+          return;
+        }
+        const status: KaratShareStatus = payload.data ?? payload;
+        syncShareStateInUi(sessionUid, status);
+        if (status.share_token && typeof window !== "undefined") {
+          const url = `${window.location.origin}/karat/shared/${status.share_token}`;
+          try {
+            await navigator.clipboard.writeText(url);
+            toast.success("已开启只读分享，链接已复制到剪贴板");
+          } catch {
+            toast.success("已开启只读分享链接");
+          }
+        }
+      } catch {
+        toast.error("开启分享请求异常");
+      } finally {
+        setShareBusyUid(null);
+      }
+    },
+    [customFetch, syncShareStateInUi]
+  );
+
+  const handleAdminRevokeShare = useCallback(
+    async (sessionUid: string) => {
+      setShareBusyUid(sessionUid);
+      try {
+        const res = await customFetch(
+          `/api/admin/karat/sessions/${encodeURIComponent(sessionUid)}/share`,
+          { method: "DELETE" },
+          true
+        );
+        const payload = await res.json();
+        if (!res.ok || (payload?.code && payload.code !== 200)) {
+          toast.error(payload?.message || payload?.error || "关闭分享失败");
+          return;
+        }
+        syncShareStateInUi(sessionUid, {
+          is_shared: false,
+          share_token: null,
+          shared_at: null,
+        });
+        toast.success("已关闭分享，原链接已立即失效");
+      } catch {
+        toast.error("关闭分享请求异常");
+      } finally {
+        setShareBusyUid(null);
+      }
+    },
+    [customFetch, syncShareStateInUi]
+  );
+
+  const handleAdminExportReport = useCallback(
+    async (
+      sessionUid: string,
+      format: "pdf" | "md",
+      candidateMeta?: { name?: string; email?: string }
+    ) => {
+      setExportBusyUid(sessionUid);
+      try {
+        const res = await customFetch(
+          `/api/admin/karat/sessions/${encodeURIComponent(sessionUid)}/report`,
+          {},
+          true
+        );
+        const payload = await res.json();
+        if (!res.ok || (payload?.code && payload.code !== 200)) {
+          toast.error(
+            payload?.message || payload?.error || "获取评估报告失败（可能尚未完成评估）"
+          );
+          return;
+        }
+        const reportData: KaratEvaluationReport = payload.data ?? payload;
+        if (format === "pdf") {
+          printKaratReportAsPdf(reportData, {
+            candidateName: candidateMeta?.name,
+            candidateEmail: candidateMeta?.email,
+          });
+        } else {
+          downloadKaratReportMarkdown(reportData, {
+            candidateName: candidateMeta?.name,
+            candidateEmail: candidateMeta?.email,
+          });
+          toast.success("已导出 Markdown 评估报告");
+        }
+      } catch {
+        toast.error("导出评估报告失败");
+      } finally {
+        setExportBusyUid(null);
       }
     },
     [customFetch]
@@ -1660,6 +1825,12 @@ export default function KaratAdminCmsPage() {
                                   Redo
                                 </span>
                               )}
+                              {item.is_shared && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                                  <Link2 size={12} />
+                                  已分享
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td className="px-4 py-3">
@@ -1763,16 +1934,82 @@ export default function KaratAdminCmsPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void openSessionInspector(item.session_uid)
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white hover:bg-teal-500"
-                            >
-                              <Eye size={14} />
-                              回放
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {item.karat_recommendation && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={shareBusyUid === item.session_uid}
+                                    onClick={() =>
+                                      void handleAdminEnableOrCopyShare(
+                                        item.session_uid,
+                                        item.share_token
+                                      )
+                                    }
+                                    title={
+                                      item.is_shared
+                                        ? "复制该场次的只读分享链接"
+                                        : "开启并复制该场次的只读分享链接"
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition disabled:opacity-40 ${
+                                      item.is_shared
+                                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                    }`}
+                                  >
+                                    {shareBusyUid === item.session_uid ? (
+                                      <LoaderCircle size={14} className="animate-spin" />
+                                    ) : (
+                                      <Share2 size={14} />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={exportBusyUid === item.session_uid}
+                                    onClick={() =>
+                                      void handleAdminExportReport(
+                                        item.session_uid,
+                                        "pdf",
+                                        { name: item.username, email: item.email }
+                                      )
+                                    }
+                                    title="导出 PDF / 打印完整评估报告"
+                                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                  >
+                                    {exportBusyUid === item.session_uid ? (
+                                      <LoaderCircle size={14} className="animate-spin" />
+                                    ) : (
+                                      <Printer size={14} />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={exportBusyUid === item.session_uid}
+                                    onClick={() =>
+                                      void handleAdminExportReport(
+                                        item.session_uid,
+                                        "md",
+                                        { name: item.username, email: item.email }
+                                      )
+                                    }
+                                    title="导出 Markdown (.md) 评估报告"
+                                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                  >
+                                    <Download size={14} />
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void openSessionInspector(item.session_uid)
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white hover:bg-teal-500"
+                              >
+                                <Eye size={14} />
+                                回放
+                              </button>
+                            </div>
                           </td>
                         </tr>
                         ))
@@ -2193,6 +2430,11 @@ export default function KaratAdminCmsPage() {
         detail={drawerDetail}
         error={drawerError}
         onClose={() => setDrawerOpen(false)}
+        onEnableOrCopyShare={handleAdminEnableOrCopyShare}
+        onRevokeShare={handleAdminRevokeShare}
+        onExportReport={handleAdminExportReport}
+        shareBusyUid={shareBusyUid}
+        exportBusyUid={exportBusyUid}
       />
     </div>
   );

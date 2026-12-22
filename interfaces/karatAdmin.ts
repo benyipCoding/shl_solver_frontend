@@ -142,6 +142,9 @@ export interface KaratAdminSessionItem {
   friction_flags: string[];
   interviewer_model_key: string;
   evaluator_model_key: string;
+  is_shared?: boolean;
+  share_token?: string | null;
+  shared_at?: string | null;
   created_at: string | null;
   started_at: string | null;
   ended_at: string | null;

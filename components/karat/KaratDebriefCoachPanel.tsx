@@ -48,12 +48,19 @@ export default function KaratDebriefCoachPanel({
         "针对本次面试的口语技术问答（Discussion），请指出我最关键的遗漏采分点，并给我一版 45-60 秒能在真实英文 Karat 脱口而出的高分回答模板（附中文逻辑拆解）。",
       focus: "Technical Discussion",
     },
-    {
-      label: "帮我拆解没来得及做完的 Part 2/3",
-      prompt:
-        "请用通俗易懂的步骤给我拆解这套题的 Part 2 和 Part 3：核心数据结构怎么选、关键边界坑点在哪，以及下次遇到同类递进题怎么快速切入？",
-      focus: "Coding Part 2 & 3",
-    },
+    report.part_breakdown.length > 1
+      ? {
+          label: "帮我拆解没来得及做完的后续编程子问",
+          prompt:
+            "请用通俗易懂的步骤给我拆解这套题后续的编程子问：核心数据结构怎么选、关键边界坑点在哪，以及下次遇到同类递进题怎么快速切入？",
+          focus: "Follow-up Coding Parts",
+        }
+      : {
+          label: "帮我梳理这道代码题的边界坑点与重构技巧",
+          prompt:
+            "针对本场这道代码题，请帮我系统梳理最容易漏掉的边界条件、常见 Bug 以及如何把代码写得更清晰稳健。",
+          focus: "Coding Part 1 Edge Cases",
+        },
     {
       label: "按 Karat 评分规则，我下次最该改哪 3 件事？",
       prompt:

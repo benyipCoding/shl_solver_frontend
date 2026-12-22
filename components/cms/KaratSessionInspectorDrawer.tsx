@@ -4,16 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bot,
+  Check,
   CheckCircle2,
   ClipboardCopy,
   ClipboardPaste,
   Clock,
   Code2,
+  Copy,
   Cpu,
+  Download,
   ExternalLink,
   Gauge,
+  Link2,
+  Link2Off,
   LoaderCircle,
   MessageSquareText,
+  Printer,
+  Share2,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -31,12 +38,21 @@ interface Props {
   detail: KaratAdminSessionDetail | null;
   error: string | null;
   onClose: () => void;
+  onEnableOrCopyShare?: (sessionUid: string, existingToken?: string | null) => Promise<void> | void;
+  onRevokeShare?: (sessionUid: string) => Promise<void> | void;
+  onExportReport?: (
+    sessionUid: string,
+    format: "pdf" | "md",
+    candidateMeta?: { name?: string; email?: string }
+  ) => Promise<void> | void;
+  shareBusyUid?: string | null;
+  exportBusyUid?: string | null;
 }
 
 const DIM_LABELS: Record<string, string> = {
   problem_solving: "Problem Solving",
   working_code: "Working Code",
-  complexity_analysis: "Complexity",
+  complexity_analysis: "Discussion & Trade-offs",
   autonomy_pacing: "Autonomy & Pacing",
   english_communication: "Communication",
 };
@@ -152,11 +168,17 @@ export default function KaratSessionInspectorDrawer({
   detail,
   error,
   onClose,
+  onEnableOrCopyShare,
+  onRevokeShare,
+  onExportReport,
+  shareBusyUid,
+  exportBusyUid,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<
     "overview" | "integrity" | "transcript" | "code" | "coach" | "debrief"
   >("overview");
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -249,6 +271,101 @@ export default function KaratSessionInspectorDrawer({
                 {s.coding_style === "debug_modify" ? "已有代码排错改造" : "从零实现"} · UID:{" "}
                 <span className="font-mono">{s.session_uid.slice(0, 8)}</span>
               </p>
+            )}
+            {s && ev && (
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                {onEnableOrCopyShare && (
+                  <button
+                    type="button"
+                    disabled={shareBusyUid === s.session_uid}
+                    onClick={async () => {
+                      await onEnableOrCopyShare(s.session_uid, s.share_token);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 1800);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold transition disabled:opacity-50 ${
+                      s.is_shared
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        : "border-indigo-500/40 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
+                    }`}
+                  >
+                    {shareBusyUid === s.session_uid ? (
+                      <LoaderCircle size={14} className="animate-spin" />
+                    ) : copiedLink ? (
+                      <Check size={14} />
+                    ) : s.is_shared ? (
+                      <Copy size={14} />
+                    ) : (
+                      <Share2 size={14} />
+                    )}
+                    {s.is_shared
+                      ? copiedLink
+                        ? "已复制分享链接"
+                        : "复制只读分享链接"
+                      : "开启并复制分享链接"}
+                  </button>
+                )}
+                {s.is_shared && s.share_token && (
+                  <>
+                    <a
+                      href={`/karat/shared/${s.share_token}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      <ExternalLink size={14} />
+                      预览分享页
+                    </a>
+                    {onRevokeShare && (
+                      <button
+                        type="button"
+                        disabled={shareBusyUid === s.session_uid}
+                        onClick={() => void onRevokeShare(s.session_uid)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
+                      >
+                        <Link2Off size={14} />
+                        关闭分享
+                      </button>
+                    )}
+                  </>
+                )}
+                {onExportReport && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={exportBusyUid === s.session_uid}
+                      onClick={() =>
+                        void onExportReport(s.session_uid, "pdf", {
+                          name: s.username,
+                          email: s.email,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      {exportBusyUid === s.session_uid ? (
+                        <LoaderCircle size={14} className="animate-spin" />
+                      ) : (
+                        <Printer size={14} />
+                      )}
+                      导出 PDF
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportBusyUid === s.session_uid}
+                      onClick={() =>
+                        void onExportReport(s.session_uid, "md", {
+                          name: s.username,
+                          email: s.email,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      <Download size={14} />
+                      导出 MD
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </div>
           <button

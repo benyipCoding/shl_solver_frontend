@@ -114,7 +114,7 @@ export default function KaratLobbyPage() {
     useState<KaratInterviewLanguage>("zh");
   const [level, setLevel] = useState<KaratLevel>("mid");
   const [templateType, setTemplateType] =
-    useState<KaratTemplateType>("standard_60");
+    useState<KaratTemplateType>("coding_1");
   const [mode, setMode] = useState<KaratMode>("practice");
   const [codingStyle, setCodingStyle] =
     useState<KaratCodingStylePreference>("random");
@@ -151,6 +151,12 @@ export default function KaratLobbyPage() {
           cur && enabledKeys.has(cur)
             ? cur
             : optData.defaults.evaluator_model_key
+        );
+        const tplKeys = new Set((optData.templates || []).map((t) => t.key));
+        setTemplateType((cur) =>
+          cur && tplKeys.has(cur)
+            ? cur
+            : optData.defaults.template_type || "coding_1"
         );
       }
       if (histRes.ok) {
@@ -374,7 +380,7 @@ export default function KaratLobbyPage() {
               <InfoTooltip
                 placement="bottom"
                 title="Karat 模拟面试工作台"
-                content="全流程复刻真实 Karat 技术面试：中/英双语语音面试官、Docker 隔离沙箱三阶段递进编码与 SQL 实战，考后按 Karat 官方四档标准评级并提供深度复盘与 AI 一对一私教辅导。"
+                content="全流程复刻真实 Karat 技术面试：中/英双语语音面试官、Docker 隔离沙箱编码与 SQL 实战（支持自定义 1~3 道代码题），考后按 Karat 官方四档标准评级并提供深度复盘与 AI 一对一私教辅导。"
               />
             </div>
           </div>
@@ -507,7 +513,7 @@ export default function KaratLobbyPage() {
                   <div className="grid grid-cols-2 gap-2.5">
                     <KaratTooltip
                       title="全中文模拟（新手推荐）"
-                      content="全程中文语音问答与中文题干，帮你零门槛熟悉 Karat 流程与三阶段编码节奏；考后复盘自动附赠英文高分对照表达。"
+                      content="全程中文语音问答与中文题干，帮你零门槛熟悉 Karat 流程与编码节奏；考后复盘自动附赠英文高分对照表达。"
                       delayMs={140}
                       className="flex"
                     >
@@ -621,8 +627,8 @@ export default function KaratLobbyPage() {
                       4. 考场参数
                     </h2>
                     <InfoTooltip
-                      title="考场参数与双代码题型"
-                      content="支持「随机抽签（默认）」「从零实现」与「已有代码排错改造」三种代码题型；全题库 48 套题均原生覆盖双题型，套题留空将优先匹配未刷过的新题。"
+                      title="考场参数与交叉随机组合"
+                      content="全题库 48 套题均支持「Part 1/2/3 × 从零实现/排错改造」交叉抽签与同方向问答池混抽；即使重复选择同一套题，系统也会优先分配未练过的题型与子题组合。"
                     />
                   </div>
 
@@ -651,7 +657,7 @@ export default function KaratLobbyPage() {
                       </KaratTooltip>
                       <KaratTooltip
                         title="从零递进实现（Greenfield）"
-                        content="空白函数模板起步，从 0 到 1 递进完成 Part 1 → Part 2 → Part 3 算法与工程编码。"
+                        content="空白函数模板起步，从 0 到 1 独立实现本场配置的 1~3 道工程编程题。"
                         delayMs={140}
                       >
                         <button
@@ -707,7 +713,7 @@ export default function KaratLobbyPage() {
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1">
                       <span className="text-sm text-slate-600 dark:text-slate-300 font-medium">
-                        时长模板
+                        代码题数量
                       </span>
                       {currentTemplateOption && (
                         <InfoTooltip
@@ -909,7 +915,7 @@ export default function KaratLobbyPage() {
                       </span>
                       <InfoTooltip
                         title="评级与复盘私教模型"
-                        content="负责考后 Karat 四档评级、代码复杂度与隐藏用例剖析、深度复盘报告以及一对一私教辅导，推荐使用强推理模型。"
+                        content="负责考后 Karat 四档评级、隐藏用例与代码质量剖析、深度复盘报告以及一对一私教辅导，推荐使用强推理模型。"
                       />
                       <select
                         value={evaluatorModel}
@@ -963,6 +969,7 @@ export default function KaratLobbyPage() {
                     </span>
                     {currentTemplateOption && (
                       <span className="px-2.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold">
+                        {currentTemplateOption.max_coding_parts} 道代码题 ·{" "}
                         {Math.round(currentTemplateOption.duration_seconds / 60)}{" "}
                         分钟
                       </span>
@@ -1266,7 +1273,7 @@ export default function KaratLobbyPage() {
                       </h3>
                       <InfoTooltip
                         title="Karat 官方四档评估标准"
-                        content="交卷后系统将结合隐藏用例通过率、代码复杂度、技术问答深度与口语表达综合打分，悬停下方各档位可查看具体判定口径。"
+                        content="交卷后系统将结合隐藏用例通过率、代码规范与边界处理、技术问答深度与口语表达综合打分，悬停下方各档位可查看具体判定口径。"
                       />
                     </div>
                     {currentTemplateOption && (
@@ -1304,8 +1311,16 @@ export default function KaratLobbyPage() {
                           </KaratTooltip>
                         )}
                         <KaratTooltip
-                          title="Part 1–3 递进实操编码"
-                          content={`约 ${currentTemplateOption.coding_minutes} 分钟，通过样例测试后由面试官动态解锁下一阶段需求并追问复杂度。`}
+                          title={
+                            currentTemplateOption.max_coding_parts === 1
+                              ? "1 道交叉抽签实操编码"
+                              : `Part 1–${currentTemplateOption.max_coding_parts} 交叉组合实操编码`
+                          }
+                          content={
+                            currentTemplateOption.max_coding_parts === 1
+                              ? `约 ${currentTemplateOption.coding_minutes} 分钟，从本套题 Part 1/2/3 × 双题型中优先抽未练过的 1 道核心工程编程题，跑通全部样例后即可直接交卷评估。`
+                              : `约 ${currentTemplateOption.coding_minutes} 分钟，共 ${currentTemplateOption.max_coding_parts} 道递进编程题，通过样例测试后由面试官自动解锁下一题。`
+                          }
                           delayMs={100}
                           className="h-full flex-1"
                         >
@@ -1340,7 +1355,7 @@ export default function KaratLobbyPage() {
                   <div className="grid grid-cols-2 gap-2 text-sm">
                     <KaratTooltip
                       title="Fast Track（88–100 分）"
-                      content="三道递进编程题基本全通，时间与空间复杂度达到最优，技术问答深入清晰，可直接快速推进终面。"
+                      content="本场配置的编程题高分全通，边界与异常覆盖完整，技术问答深入清晰，可直接快速推进终面。"
                       delayMs={120}
                       className="flex"
                     >
@@ -1356,7 +1371,7 @@ export default function KaratLobbyPage() {
 
                     <KaratTooltip
                       title="Invite to Next Round（72–87 分）"
-                      content="前两道核心编程题稳定通过，代码规范且问答有条理，符合进入下一轮面试的录用标准。"
+                      content="核心编程题稳定通过，代码规范且问答有条理，符合进入下一轮面试的录用标准。"
                       delayMs={120}
                       className="flex"
                     >
@@ -1372,7 +1387,7 @@ export default function KaratLobbyPage() {
 
                     <KaratTooltip
                       title="Requires Further Review（55–71 分）"
-                      content="部分核心用例未通过、复杂度有待优化或表达不够完整，建议结合复盘报告针对性刷题后重考。"
+                      content="部分核心用例未通过、边界处理遗漏或表达不够完整，建议结合复盘报告针对性练习后重考。"
                       delayMs={120}
                       className="flex"
                     >

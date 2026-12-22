@@ -1,6 +1,12 @@
 export type KaratDomain = "backend" | "frontend" | "data" | "devops" | "qa" | "ml_ai";
 export type KaratLevel = "junior" | "mid" | "senior";
-export type KaratTemplateType = "standard_60" | "coding_50" | "sprint_30";
+export type KaratTemplateType =
+  | "coding_1"
+  | "coding_2"
+  | "coding_3"
+  | "standard_60"
+  | "coding_50"
+  | "sprint_30";
 export type KaratInterviewLanguage = "en" | "zh";
 export type KaratMode = "practice" | "exam";
 export type KaratCodingStyle = "greenfield" | "debug_modify";
@@ -20,6 +26,7 @@ export interface KaratDomainOption {
 export interface KaratTemplateOption {
   key: KaratTemplateType;
   label: string;
+  max_coding_parts: number;
   duration_seconds: number;
   discussion_minutes: number;
   coding_minutes: number;
@@ -61,6 +68,7 @@ export interface KaratOptionsResponse {
   defaults: {
     interviewer_model_key: string;
     evaluator_model_key: string;
+    template_type?: KaratTemplateType;
   };
   question_sets: KaratQuestionSetSummary[];
   sandbox_health: {
@@ -70,14 +78,29 @@ export interface KaratOptionsResponse {
   };
 }
 
+export interface PublicVisibleTestCase {
+  name: string;
+  mode: "function" | "script" | "sql";
+  args: unknown[];
+  script_snippet?: string;
+  sql_setup_preview?: string;
+  expected: unknown;
+  unordered?: boolean;
+}
+
 export interface PublicCodingPartView {
   part_number: number;
+  source_part_number?: number;
   title: string;
   prompt_markdown_en: string;
+  shared_context_markdown?: string;
+  shared_context_auto_open?: boolean;
   glossary_en: Record<string, string>;
+  entry_function?: Record<string, string>;
   starter_code: Record<string, string>;
   debug_task_note?: string;
   visible_test_count: number;
+  visible_tests?: PublicVisibleTestCase[];
 }
 
 export interface TranscriptTurnItem {
@@ -266,6 +289,7 @@ export interface KaratEvaluationReport {
   question_title: string;
   domain: KaratDomain;
   level: KaratLevel;
+  template_type?: KaratTemplateType;
   interview_language: KaratInterviewLanguage;
   mode: KaratMode;
   coding_style?: KaratCodingStyle;
@@ -306,6 +330,51 @@ export interface KaratEvaluationReport {
     score_delta: number;
     parent_dimension_scores: Record<string, number>;
   } | null;
+  is_shared?: boolean;
+  share_token?: string | null;
+  shared_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface KaratShareStatus {
+  is_shared: boolean;
+  share_token?: string | null;
+  shared_at?: string | null;
+  share_path?: string | null;
+}
+
+export interface KaratSharedReport {
+  share_token: string;
+  shared_at?: string | null;
+  candidate_name: string;
+  question_title: string;
+  domain: KaratDomain;
+  level: KaratLevel;
+  template_type?: KaratTemplateType;
+  interview_language: KaratInterviewLanguage;
+  mode: KaratMode;
+  coding_style?: KaratCodingStyle;
+  language: KaratLanguage;
+  karat_recommendation: string;
+  overall_score: number;
+  dimension_scores: {
+    problem_solving: number;
+    working_code: number;
+    complexity_analysis: number;
+    autonomy_pacing: number;
+    english_communication: number;
+    [key: string]: number;
+  };
+  executive_summary: string;
+  part_breakdown: PartBreakdownItem[];
+  english_diagnostics: EnglishDiagnosticsReport;
+  debrief?: DebriefCoachingReport;
+  transcript: TranscriptTurnItem[];
+  hint_count: number;
+  ai_assist_count?: number;
+  ai_assisted_parts?: number[];
+  integrity_summary?: KaratIntegritySummary;
+  duration_used_seconds: number;
   created_at?: string | null;
 }
 
