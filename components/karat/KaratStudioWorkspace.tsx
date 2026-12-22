@@ -405,6 +405,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
     elapsedSeconds: elapsedSec,
     enabled: telemetryActive,
   });
+  const { markProgrammaticEdit } = telemetry;
   const monacoCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     return () => {
@@ -481,7 +482,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
         // Auto-switch to newly unlocked coding part and pre-populate starter code if empty
         if (upd.unlocked_part > prevUnlocked && upd.unlocked_part >= 1) {
-          telemetry.markProgrammaticEdit(1800);
+          markProgrammaticEdit(1800);
           setActivePartTab(upd.unlocked_part);
           lastCandidateSpeechAtRef.current = Date.now();
           const newPart = upd.unlocked_parts.find(
@@ -490,13 +491,13 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
           if (newPart) {
             setCodeByPart((prev) => {
               const k = String(upd.unlocked_part);
-              if (prev[k]) return prev;
+              // A language switch before unlock can leave the original template cached.
+              if (prev[k] && !Object.values(newPart.starter_code).includes(prev[k])) {
+                return prev;
+              }
               return {
                 ...prev,
-                [k]:
-                  newPart.starter_code[language] ||
-                  Object.values(newPart.starter_code)[0] ||
-                  "",
+                [k]: newPart.starter_code[language] ?? "",
               };
             });
           }
@@ -521,7 +522,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
         setAiStatus((cur) => (cur === "speaking" ? "speaking" : "idle"));
       }
     },
-    [enqueueChunk, language, session.phase, session.unlocked_part]
+    [enqueueChunk, isZh, language, markProgrammaticEdit, session.coding_style, session.phase, session.unlocked_part]
   );
 
   const sendProactiveEvent = useCallback(
@@ -802,7 +803,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
   }, [aiStatus, handleBargeIn, micMode, recorder, sendCandidateTurn]);
 
   const handleLanguageChange = (newLang: KaratLanguage) => {
-    telemetry.markProgrammaticEdit(1500);
+    markProgrammaticEdit(1500);
     setLanguage(newLang);
     if (activePartObj?.starter_code?.[newLang]) {
       const k = String(activePartTab);
@@ -818,7 +819,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
 
   const handleResetStarterCode = () => {
     if (!activePartObj?.starter_code?.[language]) return;
-    telemetry.markProgrammaticEdit(1500);
+    markProgrammaticEdit(1500);
     // Note: intentionally preserve aiCodeQualityByPartRef so Reset cannot strip AI audit taint
     setCodeByPart((prev) => ({
       ...prev,
@@ -976,7 +977,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
       const result = await requestAdminAutopilot("code");
       if (!result?.code) return;
       const partKey = String(activePartTab);
-      telemetry.markProgrammaticEdit(2000);
+      markProgrammaticEdit(2000);
       aiCodeQualityByPartRef.current[partKey] = result.quality;
       setAiAssistedParts((prev) =>
         prev.includes(activePartTab) ? prev : [...prev, activePartTab]
@@ -1459,10 +1460,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
                       </div>
                       <div className="space-y-2.5">
                         {activePartObj.visible_tests!.map((tc, idx) => {
-                          const fnName =
-                            activePartObj.entry_function?.[language] ||
-                            Object.values(activePartObj.entry_function || {})[0] ||
-                            "solution";
+                          const fnName = activePartObj.entry_function?.[language] || "solution";
                           const runStatus = caseResultByName[tc.name];
                           return (
                             <div
@@ -1783,6 +1781,7 @@ export default function KaratStudioWorkspace({ initialSession }: Props) {
             <div className="flex items-center gap-2">
               <Code2 className="w-4 h-4 text-emerald-400" />
               <select
+                aria-label={isZh ? "编程语言" : "Programming language"}
                 value={language}
                 onChange={(e) =>
                   handleLanguageChange(e.target.value as KaratLanguage)

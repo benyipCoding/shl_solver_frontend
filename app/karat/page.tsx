@@ -136,8 +136,8 @@ export default function KaratLobbyPage() {
         customFetch("/api/karat/options", {}, true),
         customFetch("/api/karat/history", {}, true),
       ]);
-      if (optRes.ok) {
-        const optData: KaratOptionsResponse = await optRes.json();
+      const optData: KaratOptionsResponse | null = optRes.ok ? await optRes.json() : null;
+      if (optData) {
         setOptions(optData);
         const enabledKeys = new Set(
           (optData.models || []).filter((m) => !m.disabled).map((m) => m.key)
@@ -163,6 +163,7 @@ export default function KaratLobbyPage() {
         const histData: KaratHistoryItem[] = await histRes.json();
         setHistory(Array.isArray(histData) ? histData : []);
       }
+      return optData;
     } catch {
       toast.error("加载 Karat 备考配置失败");
     } finally {
@@ -197,9 +198,12 @@ export default function KaratLobbyPage() {
   }, [history]);
 
   const filteredQuestionSets = useMemo(
-    () => (options?.question_sets || []).filter((q) => q.domain === domain),
-    [options, domain]
+    () => (options?.question_sets || []).filter(
+      (q) => q.domain === domain && q.supported_languages.includes(language)
+    ),
+    [options, domain, language]
   );
+  const selectedQuestionSet = filteredQuestionSets.find((q) => q.id === questionSetId);
 
   const handleDomainSelect = (nextDomain: KaratDomain) => {
     setDomain(nextDomain);
@@ -261,10 +265,7 @@ export default function KaratLobbyPage() {
             language,
             interviewer_model_key: interviewerModel || undefined,
             evaluator_model_key: evaluatorModel || undefined,
-            question_set_id:
-              !redoFromUid && questionSetId !== ""
-                ? Number(questionSetId)
-                : undefined,
+            question_set_id: redoFromUid ? undefined : selectedQuestionSet?.id,
             redo_from_session_uid: redoFromUid || undefined,
           }),
         },
@@ -320,9 +321,14 @@ export default function KaratLobbyPage() {
             `新题已通过沙箱校验入库：${pollData.result?.title || ""}`
           );
           setFocusTopic("");
-          await loadLobbyData();
-          if (pollData.result?.question_set_id) {
-            setQuestionSetId(pollData.result.question_set_id);
+          const refreshed = await loadLobbyData();
+          const generated = refreshed?.question_sets.find(
+            (q) => q.id === pollData.result?.question_set_id
+          );
+          if (generated?.supported_languages.includes(language)) {
+            setQuestionSetId(generated.id);
+          } else if (generated) {
+            toast(`新题不支持 ${language.toUpperCase()}，已保留原有选择`);
           }
           setGeneratingSet(false);
           return;
@@ -742,10 +748,16 @@ export default function KaratLobbyPage() {
                       编程语言
                     </span>
                     <select
+                      aria-label="编程语言"
                       value={language}
-                      onChange={(e) =>
-                        setLanguage(e.target.value as KaratLanguage)
-                      }
+                      onChange={(e) => {
+                        const next = e.target.value as KaratLanguage;
+                        if (selectedQuestionSet && !selectedQuestionSet.supported_languages.includes(next)) {
+                          setQuestionSetId("");
+                          toast("原套题不支持该语言，已切换为自动匹配");
+                        }
+                        setLanguage(next);
+                      }}
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
                       {(
@@ -817,7 +829,8 @@ export default function KaratLobbyPage() {
                       </span>
                     </div>
                     <select
-                      value={questionSetId}
+                      aria-label="套题选择"
+                      value={selectedQuestionSet?.id ?? ""}
                       onChange={(e) =>
                         setQuestionSetId(
                           e.target.value === "" ? "" : Number(e.target.value)
