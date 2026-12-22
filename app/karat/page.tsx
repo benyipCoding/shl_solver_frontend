@@ -460,7 +460,7 @@ export default function KaratLobbyPage() {
                     />
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-600 dark:text-slate-300 font-medium">
-                    {options?.question_sets?.length ?? 48} 套双语题库
+                    {options ? `${options.question_sets.length} 套双语题库` : "双语题库"}
                   </span>
                 </div>
 
@@ -634,7 +634,7 @@ export default function KaratLobbyPage() {
                     </h2>
                     <InfoTooltip
                       title="考场参数与交叉随机组合"
-                      content="全题库 48 套题均支持「Part 1/2/3 × 从零实现/排错改造」交叉抽签与同方向问答池混抽；即使重复选择同一套题，系统也会优先分配未练过的题型与子题组合。"
+                      content="内置套题支持从 Part 1、2、3 中抽题，搭配从零实现或排错改造，并从同方向题库抽取技术问答。重复选择同一套题时，系统会优先分配未练过的组合。"
                     />
                   </div>
 

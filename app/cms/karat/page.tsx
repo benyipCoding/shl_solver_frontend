@@ -62,7 +62,7 @@ import {
 const DOMAIN_LABELS: Record<string, string> = {
   backend: "后端工程",
   frontend: "前端工程",
-  data: "数据分析 / SQL",
+  data: "数据分析与数据工程",
   devops: "DevOps / SRE",
   qa: "测试开发 / QA",
   ml_ai: "AI / 算法工程",
