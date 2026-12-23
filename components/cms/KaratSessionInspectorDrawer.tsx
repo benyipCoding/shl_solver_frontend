@@ -15,7 +15,6 @@ import {
   Download,
   ExternalLink,
   Gauge,
-  Link2,
   Link2Off,
   LoaderCircle,
   MessageSquareText,
@@ -33,7 +32,6 @@ import { KaratAdminSessionDetail } from "@/interfaces/karatAdmin";
 import { formatDateTime, formatNumber } from "@/components/cms/format";
 
 interface Props {
-  open: boolean;
   loading: boolean;
   detail: KaratAdminSessionDetail | null;
   error: string | null;
@@ -163,7 +161,6 @@ function tierBadge(rec?: string | null): string {
 }
 
 export default function KaratSessionInspectorDrawer({
-  open,
   loading,
   detail,
   error,
@@ -175,14 +172,17 @@ export default function KaratSessionInspectorDrawer({
   exportBusyUid,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<
     "overview" | "integrity" | "transcript" | "code" | "coach" | "debrief"
   >("overview");
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
-    setTab("overview");
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
+
+  useEffect(() => {
     const el = dialogRef.current;
     const prevOverflow = document.body.style.overflow;
     el?.showModal();
@@ -191,9 +191,7 @@ export default function KaratSessionInspectorDrawer({
       el?.close();
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, detail?.session.session_uid]);
-
-  if (!open) return null;
+  }, []);
 
   const s = detail?.session;
   const ev = detail?.evaluation;
@@ -201,6 +199,30 @@ export default function KaratSessionInspectorDrawer({
   const integrityEvents = detail?.integrity_events || [];
   const suspiciousChains = detail?.suspicious_chains || [];
   const integVis = integrityVisual(s?.integrity_level);
+  const tabs = [
+    { id: "overview", label: "概览与评分", icon: Gauge },
+    {
+      id: "integrity",
+      label: `专注度与诚信审计 (${integrityEvents.length})`,
+      icon: ShieldCheck,
+    },
+    {
+      id: "transcript",
+      label: `对话回放 (${detail?.transcript.length ?? 0})`,
+      icon: MessageSquareText,
+    },
+    {
+      id: "code",
+      label: `代码与沙箱 (${detail?.code_snapshots.length ?? 0})`,
+      icon: Code2,
+    },
+    {
+      id: "coach",
+      label: `私教追问 (${Math.ceil(coachMessages.length / 2)})`,
+      icon: Bot,
+    },
+    { id: "debrief", label: "复盘报告摘要", icon: Sparkles },
+  ] as const;
 
   return (
     <dialog
@@ -215,9 +237,34 @@ export default function KaratSessionInspectorDrawer({
       }}
       className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-4xl overflow-hidden bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/50 dark:bg-slate-900 dark:text-slate-100"
     >
-      <div className="flex h-full flex-col">
-        {/* Sticky Drawer Header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+      <div
+        ref={contentRef}
+        className="h-full overflow-y-auto overscroll-contain [overflow-wrap:anywhere] md:flex md:flex-col md:overflow-hidden"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white p-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
+          {detail ? (
+            <select
+              aria-label="场次回放内容"
+              value={tab}
+              onChange={(event) => setTab(event.target.value as typeof tab)}
+              className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-medium dark:border-slate-700 dark:bg-slate-800"
+            >
+              {tabs.map((item) => (
+                <option key={item.id} value={item.id}>{item.label}</option>
+              ))}
+            </select>
+          ) : <span>场次全景还原</span>}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 dark:border-slate-700"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {/* On phones the details scroll with the overview, below the section picker. */}
+        <div className={`${tab === "overview" ? "flex" : "hidden"} shrink-0 items-start justify-between gap-4 border-b border-slate-200 p-4 md:flex md:max-h-[40dvh] md:overflow-y-auto md:px-6 dark:border-slate-800`}>
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-teal-500/15 px-2.5 py-0.5 text-sm font-semibold text-teal-700 dark:text-teal-300">
@@ -259,7 +306,7 @@ export default function KaratSessionInspectorDrawer({
                 );
               })}
             </div>
-            <h3 className="truncate text-lg font-bold">
+            <h3 className="text-lg font-bold md:truncate">
               {s ? `${s.username} · ${s.question_title}` : "加载场次详情..."}
             </h3>
             {s && (
@@ -273,7 +320,7 @@ export default function KaratSessionInspectorDrawer({
               </p>
             )}
             {s && ev && (
-              <div className="flex flex-wrap items-center gap-2 pt-2">
+              <div className="flex flex-wrap items-center gap-2 pt-2 max-md:[&>*]:min-h-11">
                 {onEnableOrCopyShare && (
                   <button
                     type="button"
@@ -372,7 +419,7 @@ export default function KaratSessionInspectorDrawer({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 md:inline-flex dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <X size={18} />
           </button>
@@ -380,35 +427,13 @@ export default function KaratSessionInspectorDrawer({
 
         {/* Sub Tabs */}
         {!loading && detail && (
-          <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50/80 px-6 dark:border-slate-800 dark:bg-slate-950/40">
-            {[
-              { id: "overview", label: "概览与评分", icon: Gauge },
-              {
-                id: "integrity",
-                label: `专注度与诚信审计 (${integrityEvents.length})`,
-                icon: ShieldCheck,
-              },
-              {
-                id: "transcript",
-                label: `对话回放 (${detail.transcript.length})`,
-                icon: MessageSquareText,
-              },
-              {
-                id: "code",
-                label: `代码与沙箱 (${detail.code_snapshots.length})`,
-                icon: Code2,
-              },
-              {
-                id: "coach",
-                label: `私教追问 (${Math.ceil(coachMessages.length / 2)})`,
-                icon: Bot,
-              },
-              { id: "debrief", label: "复盘报告摘要", icon: Sparkles },
-            ].map((item) => (
+          <div className="hidden shrink-0 flex-wrap items-center gap-1 border-b border-slate-200 bg-slate-50/80 px-6 md:flex dark:border-slate-800 dark:bg-slate-950/40">
+            {tabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id as typeof tab)}
+                onClick={() => setTab(item.id)}
+                aria-pressed={tab === item.id}
                 className={`flex items-center gap-1.5 border-b-2 px-3.5 py-3 text-sm font-medium transition ${
                   tab === item.id
                     ? "border-teal-600 text-teal-700 dark:border-teal-400 dark:text-teal-300"
@@ -423,7 +448,7 @@ export default function KaratSessionInspectorDrawer({
         )}
 
         {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div key={tab} className="p-3 md:flex-1 md:overflow-y-auto md:p-6">
           {loading ? (
             <div className="flex h-64 items-center justify-center gap-3 text-sm text-slate-500">
               <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
   Activity,
@@ -21,7 +21,6 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
-  Search,
   Share2,
   Sparkles,
   TrendingUp,
@@ -32,6 +31,8 @@ import { useFetch } from "@/context/FetchContext";
 import PageHeading from "@/components/cms/PageHeading";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
+import KaratTable, { KaratFilters } from "@/components/cms/KaratTable";
+import "./karat.css";
 import TableHeaderCell, {
   ColumnFilterOptionList,
   popoverInputClassName,
@@ -119,6 +120,7 @@ export default function KaratAdminCmsPage() {
   >({ sortBy: "total_sessions", sortOrder: "desc" });
 
   // Sessions state
+  const sessionsPanel = useRef<HTMLDivElement>(null);
   const [sessionsData, setSessionsData] =
     useState<KaratAdminSessionListResponse | null>(null);
   const [loadingSessions, setLoadingSessions] = useState(false);
@@ -465,6 +467,12 @@ export default function KaratAdminCmsPage() {
     setModeFilter("");
     setRedoFilter("");
     setMainTab("sessions");
+    window.scrollTo({ top: 0 });
+  };
+
+  const changePage = (next: number) => {
+    setPage(next);
+    sessionsPanel.current?.scrollIntoView({ block: "start" });
   };
 
   const resetSessionFilters = () => {
@@ -617,15 +625,22 @@ export default function KaratAdminCmsPage() {
     if (mainTab === "bank") void loadQuestionBank();
   };
 
+  const sessionFilters = [
+    domainFilter, langFilter, phaseFilter, recFilter, modeFilter, redoFilter, anomalyOnly,
+  ];
+  const bankFilters = [
+    bankDomainFilter, bankLevelFilter, bankSourceFilter, bankStatusFilter,
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="karat-insights space-y-4 md:space-y-6">
       <PageHeading
         title="Karat 模拟考洞察"
         description="追踪完考漏斗、Redo 提分效果、语音延迟、AI 私教高频追问与逐场录像级还原，持续驱动体验迭代。"
         icon={Headphones}
       >
         {/* Timeframe Switcher */}
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm dark:border-slate-700 dark:bg-slate-900">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm max-md:flex-1 dark:border-slate-700 dark:bg-slate-900">
           {(
             [
               { key: 7, label: "近 7 天" },
@@ -636,11 +651,12 @@ export default function KaratAdminCmsPage() {
             <button
               key={String(opt.key)}
               type="button"
+              aria-pressed={days === opt.key}
               onClick={() => {
                 setDays(opt.key);
                 setPage(1);
               }}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${
+              className={`rounded-lg px-1 py-2 whitespace-nowrap font-medium transition max-md:flex-1 md:px-3 md:py-1.5 ${
                 days === opt.key
                   ? "bg-teal-700 text-white"
                   : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -654,6 +670,7 @@ export default function KaratAdminCmsPage() {
         <button
           type="button"
           onClick={handleRefreshAll}
+          aria-label="刷新数据"
           disabled={loadingOverview || loadingSessions || loadingBank}
           className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
         >
@@ -665,33 +682,36 @@ export default function KaratAdminCmsPage() {
                 : ""
             }
           />
-          刷新数据
+          <span className="hidden sm:inline">刷新数据</span>
         </button>
       </PageHeading>
 
       {/* Primary View Switcher */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800">
+      <div className="grid grid-cols-3 items-center border-b border-slate-200 md:flex md:gap-2 dark:border-slate-800">
         {[
-          { id: "overview", label: "运营洞察与体验诊断", icon: Activity },
+          { id: "overview", label: "运营洞察与体验诊断", short: "概览", icon: Activity },
           {
             id: "sessions",
             label: `场次明细与现场还原 (${overview?.total_sessions ?? 0})`,
+            short: "场次明细",
             icon: MessageSquareText,
           },
-          { id: "bank", label: "题库健康度与管理", icon: BookOpen },
+          { id: "bank", label: "题库健康度与管理", short: "题库管理", icon: BookOpen },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setMainTab(t.id as typeof mainTab)}
-            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+            aria-pressed={mainTab === t.id}
+            className={`flex items-center justify-center gap-1.5 border-b-2 py-3 text-sm font-semibold transition md:px-2 xl:px-4 ${
               mainTab === t.id
                 ? "border-teal-600 text-teal-700 dark:border-teal-400 dark:text-teal-300"
                 : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
             }`}
           >
             <t.icon size={16} />
-            {t.label}
+            <span className="hidden md:inline">{t.label}</span>
+            <span className="md:hidden">{t.short}</span>
           </button>
         ))}
       </div>
@@ -709,7 +729,7 @@ export default function KaratAdminCmsPage() {
           ) : overview ? (
             <div className="space-y-6">
               {/* 6 North-Star KPI Cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
+              <div className="karat-kpis grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-4 2xl:grid-cols-6">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                   <div className="flex items-center justify-between text-slate-400">
                     <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
@@ -1051,8 +1071,13 @@ export default function KaratAdminCmsPage() {
                       点击方向可筛查场次
                     </span>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                  <KaratTable
+                    variant="domains"
+                    label="岗位方向"
+                    sort={domainSort}
+                    fields={{ sessions: "场次", completion_rate: "完考率", avg_score: "均分", avg_hints: "均 Hint" }}
+                    onSort={setDomainSort}
+                  >
                       <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
                         <tr>
                           <th className="pb-2.5 font-medium">岗位方向</th>
@@ -1144,26 +1169,25 @@ export default function KaratAdminCmsPage() {
                                 : "opacity-55"
                             }
                           >
-                            <td className="py-2.5 font-medium">
+                            <td data-wide className="py-2.5 font-medium">
                               {DOMAIN_LABELS[ds.domain] || ds.domain}
                             </td>
-                            <td className="py-2.5 text-right font-mono">
+                            <td data-label="场次" className="py-2.5 text-right font-mono">
                               {ds.sessions}
                             </td>
-                            <td className="py-2.5 text-right font-mono">
+                            <td data-label="完考率" className="py-2.5 text-right font-mono">
                               {ds.sessions ? `${ds.completion_rate}%` : "—"}
                             </td>
-                            <td className="py-2.5 text-right font-mono font-semibold">
+                            <td data-label="均分" className="py-2.5 text-right font-mono font-semibold">
                               {ds.avg_score != null ? ds.avg_score : "—"}
                             </td>
-                            <td className="py-2.5 text-right font-mono">
+                            <td data-label="均 Hint" className="py-2.5 text-right font-mono">
                               {ds.sessions ? ds.avg_hints : "—"}
                             </td>
                           </tr>
                         ))}
                       </tbody>
-                    </table>
-                  </div>
+                  </KaratTable>
                 </section>
               </div>
 
@@ -1175,7 +1199,7 @@ export default function KaratAdminCmsPage() {
                       高频备考学员与成长追踪
                     </h2>
                     <span className="text-sm text-slate-400">
-                      Top 10 · 点击列标题可切换排序
+                      Top 10<span className="hidden md:inline"> · 点击列标题可切换排序</span>
                     </span>
                   </div>
                   {overview.top_learners.length === 0 ? (
@@ -1183,8 +1207,13 @@ export default function KaratAdminCmsPage() {
                       暂无活跃学员记录
                     </p>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm">
+                    <KaratTable
+                      variant="learners"
+                      label="活跃学员"
+                      sort={learnerSort}
+                      fields={{ total_sessions: "场次", best_score: "最高分", score_lift: "首末涨分", debrief_questions: "私教追问" }}
+                      onSort={setLearnerSort}
+                    >
                         <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
                           <tr>
                             <th className="pb-2.5 font-medium">学员</th>
@@ -1265,20 +1294,20 @@ export default function KaratAdminCmsPage() {
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                           {sortedTopLearners.map((u) => (
                             <tr key={u.user_id}>
-                              <td className="py-2.5">
+                              <td data-wide className="py-2.5">
                                 <div className="font-semibold">{u.username}</div>
                                 <div className="text-sm text-slate-400">
                                   {u.email}
                                 </div>
                               </td>
-                              <td className="py-2.5 text-right font-mono">
+                              <td data-label="场次 (中/英)" className="py-2.5 text-right font-mono">
                                 {u.total_sessions} ({u.zh_sessions}/
                                 {u.en_sessions})
                               </td>
-                              <td className="py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                              <td data-label="最高分" className="py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                                 {u.best_score != null ? u.best_score : "—"}
                               </td>
-                              <td className="py-2.5 text-right font-mono font-semibold">
+                              <td data-label="首末涨分" className="py-2.5 text-right font-mono font-semibold">
                                 {u.score_lift != null ? (
                                   <span
                                     className={
@@ -1294,14 +1323,13 @@ export default function KaratAdminCmsPage() {
                                   "—"
                                 )}
                               </td>
-                              <td className="py-2.5 text-right font-mono">
+                              <td data-label="私教追问" className="py-2.5 text-right font-mono">
                                 {u.debrief_questions}
                               </td>
                             </tr>
                           ))}
                         </tbody>
-                      </table>
-                    </div>
+                    </KaratTable>
                   )}
                 </section>
 
@@ -1357,25 +1385,17 @@ export default function KaratAdminCmsPage() {
       {mainTab === "sessions" && (
         <div className="space-y-4">
           {/* Multi-Filter Toolbar */}
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="relative min-w-[220px] flex-1">
-              <Search
-                size={15}
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                value={keyword}
-                onChange={(e) => {
-                  setKeyword(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="搜索用户名、邮箱、题目标题或 Session UID..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-
+          <KaratFilters
+            search={keyword}
+            onSearch={(value) => {
+              setKeyword(value);
+              setPage(1);
+            }}
+            placeholder="搜索用户、邮箱、题目或 UID"
+            active={sessionFilters.filter(Boolean).length}
+          >
             <select
+              aria-label="岗位方向"
               value={domainFilter}
               onChange={(e) => {
                 setDomainFilter(e.target.value);
@@ -1392,6 +1412,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="面试语言"
               value={langFilter}
               onChange={(e) => {
                 setLangFilter(e.target.value);
@@ -1405,6 +1426,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="考试阶段"
               value={phaseFilter}
               onChange={(e) => {
                 setPhaseFilter(e.target.value);
@@ -1423,6 +1445,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="评级"
               value={recFilter}
               onChange={(e) => {
                 setRecFilter(e.target.value);
@@ -1440,6 +1463,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="模考模式"
               value={modeFilter}
               onChange={(e) => {
                 setModeFilter(e.target.value);
@@ -1453,6 +1477,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="考次"
               value={redoFilter}
               onChange={(e) => {
                 setRedoFilter(e.target.value as "" | "true" | "false");
@@ -1487,10 +1512,10 @@ export default function KaratAdminCmsPage() {
               <RotateCcw size={14} />
               重置
             </button>
-          </div>
+          </KaratFilters>
 
           {/* Sessions Table */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div ref={sessionsPanel} className="scroll-mt-20 md:overflow-hidden md:rounded-2xl md:border md:border-slate-200 md:bg-white md:dark:border-slate-800 md:dark:bg-slate-900">
             {loadingSessions && !sessionsData ? (
               <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
@@ -1498,8 +1523,25 @@ export default function KaratAdminCmsPage() {
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                <KaratTable
+                  variant="sessions"
+                  label="场次明细"
+                  sort={sessionSort}
+                  fields={{
+                    created_at: "创建时间",
+                    username: "用户",
+                    unlocked_part: "解锁进度",
+                    overall_score: "得分",
+                    avg_latency_ms: "平均延迟",
+                    friction_count: "摩擦标记数量",
+                  }}
+                  ascendingFields={["username"]}
+                  onSort={(next) => {
+                    setPage(1);
+                    setSessionSort(next);
+                  }}
+                  resetKey={JSON.stringify([page, days, keyword, ...sessionFilters])}
+                >
                     <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
                       <tr>
                         <TableHeaderCell
@@ -1793,14 +1835,14 @@ export default function KaratAdminCmsPage() {
                           key={item.session_uid}
                           className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                         >
-                          <td className="px-4 py-3">
+                          <td data-wide className="px-4 py-3">
                             <div className="font-semibold">{item.username}</div>
                             <div className="text-sm text-slate-400">
                               {item.email}
                             </div>
                           </td>
-                          <td className="max-w-[260px] px-4 py-3">
-                            <div className="truncate font-medium">
+                          <td data-wide className="px-4 py-3 md:max-w-72 md:min-w-64">
+                            <div className="font-medium">
                               {item.question_title}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-500">
@@ -1833,7 +1875,7 @@ export default function KaratAdminCmsPage() {
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td data-label="阶段 / 进度" className="px-4 py-3">
                             <div className="font-mono font-medium">
                               {item.phase}
                             </div>
@@ -1842,7 +1884,7 @@ export default function KaratAdminCmsPage() {
                               {fmtDurationMin(item.duration_used_seconds)}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td data-label="评级 / 得分" className="px-4 py-3 md:min-w-44">
                             {item.karat_recommendation ? (
                               <div className="space-y-1">
                                 <span
@@ -1860,7 +1902,7 @@ export default function KaratAdminCmsPage() {
                               <span className="text-slate-400">未评级</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 font-mono text-sm">
+                          <td data-label="体验指标" data-wide className="px-4 py-3 font-mono text-sm">
                             <div>
                               延迟{" "}
                               <span
@@ -1881,7 +1923,7 @@ export default function KaratAdminCmsPage() {
                               {item.debrief_question_count}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td data-label="摩擦标记" data-wide className="px-4 py-3 md:min-w-44">
                             {item.friction_flags.length === 0 ? (
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
                                 独立正常
@@ -1927,13 +1969,13 @@ export default function KaratAdminCmsPage() {
                               </div>
                             )}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                          <td data-wide className="px-4 py-3 text-slate-500 max-md:row-start-1 max-md:text-xs md:whitespace-nowrap dark:text-slate-400">
                             <span className="inline-flex items-center gap-1">
                               <Clock size={13} />
                               {formatDateTime(item.created_at)}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td data-wide className="px-4 py-3 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
                               {item.karat_recommendation && (
                                 <>
@@ -1960,7 +2002,10 @@ export default function KaratAdminCmsPage() {
                                     {shareBusyUid === item.session_uid ? (
                                       <LoaderCircle size={14} className="animate-spin" />
                                     ) : (
-                                      <Share2 size={14} />
+                                      <>
+                                        <Share2 size={14} className="max-md:hidden" />
+                                        <span className="md:hidden">{item.is_shared ? "复制" : "分享"}</span>
+                                      </>
                                     )}
                                   </button>
                                   <button
@@ -1979,7 +2024,10 @@ export default function KaratAdminCmsPage() {
                                     {exportBusyUid === item.session_uid ? (
                                       <LoaderCircle size={14} className="animate-spin" />
                                     ) : (
-                                      <Printer size={14} />
+                                      <>
+                                        <Printer size={14} className="max-md:hidden" />
+                                        <span className="md:hidden">PDF</span>
+                                      </>
                                     )}
                                   </button>
                                   <button
@@ -1995,7 +2043,8 @@ export default function KaratAdminCmsPage() {
                                     title="导出 Markdown (.md) 评估报告"
                                     className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                                   >
-                                    <Download size={14} />
+                                    <Download size={14} className="max-md:hidden" />
+                                    <span className="md:hidden">MD</span>
                                   </button>
                                 </>
                               )}
@@ -2015,22 +2064,21 @@ export default function KaratAdminCmsPage() {
                         ))
                       )}
                     </tbody>
-                  </table>
-                </div>
+                </KaratTable>
 
                 {/* Pagination */}
                 {sessionsData && (
-                  <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-slate-200 py-3 text-sm md:border-t md:px-4 dark:border-slate-800">
                     <span className="text-slate-500">
                       共 {sessionsData.pagination.total} 场 · 第{" "}
                       {sessionsData.pagination.page} /{" "}
                       {sessionsData.pagination.total_pages} 页
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 max-md:w-full max-md:[&>button]:h-11 max-md:[&>button]:flex-1">
                       <button
                         type="button"
                         disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        onClick={() => changePage(page - 1)}
                         className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
                       >
                         上一页
@@ -2038,7 +2086,7 @@ export default function KaratAdminCmsPage() {
                       <button
                         type="button"
                         disabled={page >= sessionsData.pagination.total_pages}
-                        onClick={() => setPage((p) => p + 1)}
+                        onClick={() => changePage(page + 1)}
                         className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40 dark:border-slate-700"
                       >
                         下一页
@@ -2057,22 +2105,19 @@ export default function KaratAdminCmsPage() {
       {/* ===================================================================== */}
       {mainTab === "bank" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="relative min-w-[220px] flex-1">
-              <Search
-                size={15}
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                value={bankKeyword}
-                onChange={(e) => setBankKeyword(e.target.value)}
-                placeholder="搜索题组名称、Slug 或创建者..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-
+          <KaratFilters
+            search={bankKeyword}
+            onSearch={setBankKeyword}
+            placeholder="搜索题组、Slug 或创建者"
+            active={bankFilters.filter(Boolean).length}
+            summary={
+              <span className="ml-auto text-xs text-slate-500 max-md:w-full max-md:text-right dark:text-slate-400">
+                显示 {filteredQuestionSets.length} / {questionSets.length} 套题组
+              </span>
+            }
+          >
             <select
+              aria-label="题组方向"
               value={bankDomainFilter}
               onChange={(e) => setBankDomainFilter(e.target.value)}
               className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
@@ -2086,6 +2131,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="职级"
               value={bankLevelFilter}
               onChange={(e) => setBankLevelFilter(e.target.value)}
               className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
@@ -2099,6 +2145,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="来源"
               value={bankSourceFilter}
               onChange={(e) =>
                 setBankSourceFilter(e.target.value as "" | "seeded" | "custom")
@@ -2111,6 +2158,7 @@ export default function KaratAdminCmsPage() {
             </select>
 
             <select
+              aria-label="题组状态"
               value={bankStatusFilter}
               onChange={(e) => setBankStatusFilter(e.target.value)}
               className="h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
@@ -2131,21 +2179,31 @@ export default function KaratAdminCmsPage() {
               <RotateCcw size={14} />
               重置
             </button>
+          </KaratFilters>
 
-            <span className="ml-auto text-xs text-slate-400">
-              显示 {filteredQuestionSets.length} / {questionSets.length} 套题组
-            </span>
-          </div>
-
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="md:overflow-hidden md:rounded-2xl md:border md:border-slate-200 md:bg-white md:dark:border-slate-800 md:dark:bg-slate-900">
             {loadingBank && questionSets.length === 0 ? (
               <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
                 正在加载 Karat 题库健康度...
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+              <KaratTable
+                variant="bank"
+                label="题库健康度"
+                sort={bankSort}
+                fields={{
+                  title: "题组名称",
+                  domain: "方向",
+                  sessions_count: "使用场次",
+                  completion_rate: "完考率",
+                  avg_score: "均分",
+                  avg_hints: "均 Hint",
+                }}
+                ascendingFields={["title", "domain"]}
+                onSort={setBankSort}
+                resetKey={JSON.stringify([bankKeyword, ...bankFilters])}
+              >
                   <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
                     <tr>
                       <TableHeaderCell
@@ -2346,15 +2404,15 @@ export default function KaratAdminCmsPage() {
                       key={q.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                     >
-                      <td className="max-w-[300px] px-4 py-3">
-                        <div className="truncate font-semibold">
+                      <td data-wide className="max-w-[300px] px-4 py-3">
+                        <div className="font-semibold">
                           {q.title_zh || q.title}
                         </div>
-                        <div className="truncate font-mono text-sm text-slate-400">
+                        <div className="font-mono text-sm text-slate-400">
                           {q.slug}
                         </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-wide className="px-4 py-3 md:min-w-44">
                         <span className="font-medium">
                           {DOMAIN_LABELS[q.domain] || q.domain}
                         </span>
@@ -2362,7 +2420,7 @@ export default function KaratAdminCmsPage() {
                           {q.level}
                         </span>
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-wide className="px-4 py-3 md:min-w-36">
                         {q.is_seeded ? (
                           <span className="rounded-md bg-teal-500/15 px-2 py-0.5 font-medium text-teal-700 dark:text-teal-300">
                             内置双语题库
@@ -2373,21 +2431,21 @@ export default function KaratAdminCmsPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono">
+                      <td data-label="使用场次" className="px-4 py-3 text-right font-mono">
                         {q.sessions_count}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono">
+                      <td data-label="完考率" className="px-4 py-3 text-right font-mono">
                         {q.sessions_count ? `${q.completion_rate}%` : "—"}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold">
+                      <td data-label="均分" className="px-4 py-3 text-right font-mono font-semibold">
                         {q.avg_score != null ? q.avg_score : "—"}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono">
+                      <td data-label="均 Hint / 解锁" className="px-4 py-3 text-right font-mono">
                         {q.sessions_count
                           ? `${q.avg_hints ?? 0} / P${q.avg_unlocked_part ?? 0}`
                           : "—"}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 md:whitespace-nowrap">
                         <span
                           className={`rounded-full px-2.5 py-0.5 font-semibold ${
                             q.verification_status === "verified"
@@ -2416,26 +2474,26 @@ export default function KaratAdminCmsPage() {
                       ))
                     )}
                   </tbody>
-                </table>
-              </div>
+              </KaratTable>
             )}
           </div>
         </div>
       )}
 
       {/* Session Replay Slide-over Drawer */}
-      <KaratSessionInspectorDrawer
-        open={drawerOpen}
-        loading={drawerLoading}
-        detail={drawerDetail}
-        error={drawerError}
-        onClose={() => setDrawerOpen(false)}
-        onEnableOrCopyShare={handleAdminEnableOrCopyShare}
-        onRevokeShare={handleAdminRevokeShare}
-        onExportReport={handleAdminExportReport}
-        shareBusyUid={shareBusyUid}
-        exportBusyUid={exportBusyUid}
-      />
+      {drawerOpen && (
+        <KaratSessionInspectorDrawer
+          loading={drawerLoading}
+          detail={drawerDetail}
+          error={drawerError}
+          onClose={() => setDrawerOpen(false)}
+          onEnableOrCopyShare={handleAdminEnableOrCopyShare}
+          onRevokeShare={handleAdminRevokeShare}
+          onExportReport={handleAdminExportReport}
+          shareBusyUid={shareBusyUid}
+          exportBusyUid={exportBusyUid}
+        />
+      )}
     </div>
   );
 }

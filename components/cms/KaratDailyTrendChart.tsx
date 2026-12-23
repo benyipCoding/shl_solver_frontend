@@ -106,7 +106,7 @@ export default function KaratDailyTrendChart({ data }: Props) {
           </>
         ) : (
           <span className="text-slate-400">
-            将鼠标悬停在折线节点上可查看当日精确开考 / 完考场次与均分
+            轻触或悬停查看当天开考、完考场次与均分
           </span>
         )}
       </div>
@@ -114,7 +114,7 @@ export default function KaratDailyTrendChart({ data }: Props) {
       {/* Responsive Bounded SVG Line/Area Chart */}
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="block h-52 w-full select-none"
+        className="block h-auto max-h-52 w-full select-none"
         role="img"
         aria-label="每日模考活跃折线趋势图"
         onMouseLeave={() => setHoverIdx(null)}
@@ -256,6 +256,7 @@ export default function KaratDailyTrendChart({ data }: Props) {
             fill="transparent"
             className="cursor-pointer"
             onMouseEnter={() => setHoverIdx(idx)}
+            onClick={() => setHoverIdx(idx)}
           />
         ))}
       </svg>

@@ -1,0 +1,283 @@
+/* Only the insights page needs the full width beside the CMS sidebar. */
+#cms-main > div:has(> .karat-insights) {
+  max-width: none;
+}
+
+.karat-insights {
+  --surface: white;
+  --header: var(--color-slate-50);
+  --rule: var(--color-slate-200);
+  --muted: var(--color-slate-500);
+  overflow-wrap: anywhere;
+}
+
+.dark .karat-insights {
+  --surface: var(--color-slate-900);
+  --header: var(--color-slate-800);
+  --rule: var(--color-slate-700);
+  --muted: var(--color-slate-400);
+}
+
+.karat-insights section:has(h2) > div:first-child {
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+}
+
+@media (width < 90rem) {
+  .karat-insights > div:first-child p {
+    display: none;
+  }
+}
+
+@media (width >= 48rem) {
+  .karat-table {
+    container-type: inline-size;
+  }
+
+  .karat-viewport {
+    overflow: auto;
+    max-height: max(14rem, 100dvh - 13rem);
+    scrollbar-color: var(--color-slate-400) var(--header);
+  }
+
+  .karat-scrollbar {
+    appearance: none;
+    background: linear-gradient(var(--rule), var(--rule)) center / 100% 0.375rem no-repeat;
+    border-radius: 999px;
+  }
+
+  .karat-scrollbar::-webkit-slider-thumb {
+    appearance: none;
+    width: 4rem;
+    height: 0.75rem;
+    border-radius: 999px;
+    background: var(--color-teal-600);
+  }
+
+  .karat-scrollbar::-moz-range-thumb {
+    width: 4rem;
+    height: 0.75rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--color-teal-600);
+  }
+
+  .karat-viewport table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .karat-viewport th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    white-space: nowrap;
+    color: var(--muted);
+    background: var(--header);
+    box-shadow: inset 0 -1px var(--rule);
+  }
+
+  .karat-viewport tbody tr {
+    background: var(--surface);
+  }
+
+  .karat-viewport tbody tr:hover {
+    background: var(--header);
+  }
+
+  .karat-viewport td {
+    background: inherit;
+  }
+
+  .karat-viewport tr:not(:last-child) td {
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .karat-viewport :is(th, td):first-child:not([colspan]) {
+    position: sticky;
+    left: 0;
+    border-right: 1px solid var(--rule);
+  }
+
+  .karat-viewport th:first-child,
+  .karat-viewport th:last-child {
+    z-index: 3;
+  }
+
+  .karat-table:is([data-table="domains"], [data-table="learners"]) :is(th, td) {
+    padding: 0.625rem 0.5rem;
+    white-space: nowrap;
+  }
+
+  .karat-table:is([data-table="domains"], [data-table="learners"]) td:first-child {
+    min-width: 7rem;
+    max-width: 12rem;
+    white-space: normal;
+  }
+
+  .karat-table[data-table="sessions"] {
+    --identity: 12rem;
+  }
+
+  .karat-table[data-table="bank"] {
+    --identity: 16rem;
+  }
+
+  .karat-table:is([data-table="sessions"], [data-table="bank"]) {
+    .karat-viewport {
+      scroll-padding-left: var(--identity);
+    }
+
+    :is(th, td):first-child:not([colspan]) {
+      width: var(--identity);
+      min-width: var(--identity);
+    }
+
+    :is(th, td):last-child {
+      white-space: nowrap;
+    }
+  }
+
+  /* Leave space to read the middle columns when the sidebar is open. */
+  @container (width >= 52rem) {
+    .karat-table:is([data-table="sessions"], [data-table="bank"]) {
+      .karat-viewport {
+        scroll-padding-right: 15rem;
+      }
+
+      :is(th, td):last-child:not([colspan]) {
+        position: sticky;
+        right: 0;
+        border-left: 1px solid var(--rule);
+      }
+    }
+  }
+}
+
+@media (width < 48rem) {
+  .karat-insights > div:first-child > div:first-child {
+    width: 100%;
+  }
+
+  .karat-insights > div:first-child > div:first-child > div {
+    display: none;
+  }
+
+  .karat-kpis > div,
+  .karat-insights section {
+    padding: 0.875rem;
+  }
+
+  .karat-kpis .text-sm {
+    font-size: 0.8125rem;
+  }
+
+  .karat-kpis p:first-of-type {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem;
+    font-size: 1.25rem;
+  }
+
+  .karat-kpis p span {
+    margin-left: 0;
+  }
+
+  .karat-filters > * {
+    min-width: 0;
+    min-height: 2.75rem;
+    padding-inline: 0.5rem;
+    justify-content: center;
+  }
+
+  .karat-filters :is(label, button) {
+    grid-column: 1 / -1;
+  }
+
+  /* Use the same rows, values and actions for the mobile card list. */
+  .karat-viewport table {
+    display: block;
+  }
+
+  .karat-viewport thead {
+    display: none;
+  }
+
+  .karat-viewport tbody {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .karat-viewport tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 0.75rem;
+    border: 1px solid var(--rule);
+    border-radius: 0.875rem;
+    padding: 0.875rem;
+    background: var(--surface);
+  }
+
+  .karat-viewport td:not([colspan]) {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+  }
+
+  .karat-viewport :is([data-wide], [colspan]) {
+    grid-column: 1 / -1;
+  }
+
+  .karat-viewport td[data-label] {
+    align-self: start;
+    text-align: left;
+  }
+
+  .karat-viewport td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.2rem;
+    color: var(--muted);
+    font: 500 0.8125rem/1.2 var(--font-sans);
+  }
+
+  .karat-viewport td:first-child:not([colspan]) {
+    font-size: 1rem;
+  }
+
+  .karat-table[data-table="sessions"] td:first-child:not([colspan]) {
+    margin-top: -0.5rem;
+  }
+
+  .karat-viewport td:last-child button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    justify-content: center;
+  }
+
+  .karat-table[data-table="sessions"] td:last-child:not([colspan]) {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  .karat-table[data-table="sessions"] td:last-child > div {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .karat-table[data-table="sessions"] td:last-child button:last-child {
+    flex: 1;
+  }
+}
+
+@media (width < 25rem) {
+  .karat-kpis > div {
+    padding: 0.625rem;
+  }
+
+  .karat-kpis svg {
+    display: none;
+  }
+}
