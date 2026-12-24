@@ -54,6 +54,36 @@ export interface KaratRecentCoachQuestionItem {
   created_at: string | null;
 }
 
+export interface KaratMaintenanceItem {
+  id: number;
+  title: string;
+  domain: string;
+  level: string;
+  disabled: boolean;
+  state: "pending" | "checking" | "healthy" | "needs_repair" | "blocked"
+    | "repairing" | "repaired" | "failed" | "skipped";
+  languages: string[];
+  questions: number;
+  parts: number;
+  issues: string[];
+  new_id: number | null;
+}
+
+export interface KaratMaintenanceData {
+  models: { key: string; name: string }[];
+  default_model: string;
+  task: {
+    task_id: string;
+    action: "scan" | "repair";
+    status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+    created_at: string;
+    model_key: string | null;
+    items: KaratMaintenanceItem[];
+    selected_ids: number[];
+    error: string | null;
+  } | null;
+}
+
 export interface KaratAdminOverview {
   days: number | null;
   total_sessions: number;

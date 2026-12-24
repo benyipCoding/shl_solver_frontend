@@ -23,13 +23,13 @@
   gap: 0.375rem 1rem;
 }
 
-@media (width < 90rem) {
+@media (max-width: 89.98rem) {
   .karat-insights > div:first-child p {
     display: none;
   }
 }
 
-@media (width >= 48rem) {
+@media (min-width: 768px) {
   .karat-table {
     container-type: inline-size;
   }
@@ -154,7 +154,7 @@
   }
 }
 
-@media (width < 48rem) {
+@media (max-width: 767.98px) {
   .karat-insights > div:first-child > div:first-child {
     width: 100%;
   }
@@ -194,85 +194,68 @@
   .karat-filters :is(label, button) {
     grid-column: 1 / -1;
   }
-
-  /* Use the same rows, values and actions for the mobile card list. */
-  .karat-viewport table {
-    display: block;
-  }
-
-  .karat-viewport thead {
-    display: none;
-  }
-
-  .karat-viewport tbody {
-    display: grid;
-    gap: 0.75rem;
-  }
-
-  .karat-viewport tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: center;
-    gap: 0.75rem;
-    border: 1px solid var(--rule);
-    border-radius: 0.875rem;
-    padding: 0.875rem;
-    background: var(--surface);
-  }
-
-  .karat-viewport td:not([colspan]) {
-    min-width: 0;
-    max-width: none;
-    padding: 0;
-  }
-
-  .karat-viewport :is([data-wide], [colspan]) {
-    grid-column: 1 / -1;
-  }
-
-  .karat-viewport td[data-label] {
-    align-self: start;
-    text-align: left;
-  }
-
-  .karat-viewport td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    margin-bottom: 0.2rem;
-    color: var(--muted);
-    font: 500 0.8125rem/1.2 var(--font-sans);
-  }
-
-  .karat-viewport td:first-child:not([colspan]) {
-    font-size: 1rem;
-  }
-
-  .karat-table[data-table="sessions"] td:first-child:not([colspan]) {
-    margin-top: -0.5rem;
-  }
-
-  .karat-viewport td:last-child button {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    justify-content: center;
-  }
-
-  .karat-table[data-table="sessions"] td:last-child:not([colspan]) {
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--rule);
-  }
-
-  .karat-table[data-table="sessions"] td:last-child > div {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .karat-table[data-table="sessions"] td:last-child button:last-child {
-    flex: 1;
-  }
 }
 
-@media (width < 25rem) {
+/* Only card elements are mounted on phones. Never rely on a browser reflowing table rows. */
+.karat-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.karat-cards > li {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.875rem;
+  padding: 0.875rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.karat-cards > li > div:not([data-empty]) {
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  white-space: normal;
+}
+
+.karat-cards > li > [data-wide] {
+  grid-column: 1 / -1;
+}
+
+.karat-cards > li > [data-label] {
+  align-self: start;
+  text-align: left;
+}
+
+.karat-cards > li > div:first-child:not([data-empty]) {
+  font-size: 1rem;
+}
+
+.karat-cards > li > div:last-child button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+}
+
+.karat-table[data-table="sessions"] .karat-cards > li > div:last-child:not([data-empty]) {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.karat-table[data-table="sessions"] .karat-cards > li > div:last-child > div {
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.karat-table[data-table="sessions"] .karat-cards > li > div:last-child button:last-child {
+  flex: 1;
+}
+
+@media (max-width: 24.98rem) {
   .karat-kpis > div {
     padding: 0.625rem;
   }

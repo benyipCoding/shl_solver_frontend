@@ -1,12 +1,14 @@
 // Run with the local frontend and Playwright. All API requests use fictional fixtures.
 // Set CMS_BASE_URL to the dev server and CMS_PLAYWRIGHT_MODULE to an optional external installation.
+// Set CMS_MOBILE_ENGINE=webkit or chromium to load directly in an iPhone or Android context.
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
 const loadModule = createRequire(import.meta.url);
-const { chromium } = loadModule(process.env.CMS_PLAYWRIGHT_MODULE || "playwright");
+const { chromium, webkit, devices } = loadModule(process.env.CMS_PLAYWRIGHT_MODULE || "playwright");
+const cardSelector = "ul.karat-cards > li";
 
 const admin = { id: 1, username: "管理员", email: "admin@example.com", is_superuser: true, is_staff: true };
 const email = "a-long-email-address-for-the-learner-table@example.com";
@@ -47,6 +49,19 @@ const sets = Array.from({ length: 60 }, (_, i) => ({
   avg_score: 66, avg_hints: 1, avg_unlocked_part: 2,
 }));
 
+const maintenance = {
+  models: [{ key: "model-a", name: "Model A" }, { key: "model-b", name: "Model B" }],
+  default_model: "model-a", task: null,
+};
+const submissions = [];
+const inspection = ["needs_repair", "healthy", "needs_repair"].map((state, index) => ({
+  id: index + 1, state, domain: ["data", "frontend", "backend"][index],
+  title: ["Survey ETL", "Async Queue", "Order reconciliation"][index],
+  level: "junior", disabled: index === 2, languages: [index === 1 ? "javascript" : "python"],
+  questions: 3, parts: index === 0 ? 2 : 3, new_id: null,
+  issues: index === 0 ? ["缺少第三阶段"] : index === 2 ? ["缺少排错代码"] : [],
+}));
+
 async function mockApi(route) {
   const request = route.request();
   const { pathname, searchParams } = new URL(request.url());
@@ -68,6 +83,27 @@ async function mockApi(route) {
     });
   }
   if (pathname.endsWith("/karat/question-sets")) return reply(sets);
+  if (pathname.endsWith("/karat/question-sets/maintenance")) {
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      submissions.push(body);
+      maintenance.task = {
+        action: body.action, task_id: "job-" + submissions.length, status: "PENDING",
+        created_at: "2026-12-01T10:00:00Z", model_key: body.model_key || null,
+        selected_ids: body.question_set_ids || [1, 2, 3],
+        items: inspection.map((item) => body.action === "scan" || body.question_set_ids.includes(item.id)
+          ? { ...item, state: "pending", issues: [] } : item),
+      };
+    } else if (maintenance.task?.status === "PENDING") {
+      maintenance.task.status = "COMPLETED";
+      maintenance.task.items = structuredClone(inspection);
+      if (maintenance.task.action === "repair") {
+        Object.assign(maintenance.task.items[0], { state: "repaired", new_id: 61, issues: [], parts: 3 });
+        sets[0].verification_status = "superseded";
+      }
+    }
+    return reply(maintenance);
+  }
   if (pathname.includes("/karat/question-sets/") && request.method() === "PATCH") {
     const item = sets.find((q) => q.id === Number(pathname.split("/").pop()));
     item.verification_status = request.postDataJSON().verification_status;
@@ -76,13 +112,86 @@ async function mockApi(route) {
   return reply({});
 }
 
+async function checkCards(list, expected) {
+  const cards = list.locator(cardSelector);
+  // Tab activation renders its empty state before the data request resolves.
+  await cards.nth(expected - 1).waitFor();
+  assert.equal(await cards.count(), expected);
+  assert.equal(await list.locator("table, thead, .karat-scrollbar").count(), 0);
+  assert.ok(await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "card list overflow");
+  assert.ok(await cards.evaluateAll((items) => items.every((item, i) =>
+    item.scrollWidth <= item.clientWidth + 1 &&
+    (!i || item.getBoundingClientRect().top >= items[i - 1].getBoundingClientRect().bottom - 1)
+  )), "cards must stack vertically and contain their content");
+}
+
+async function checkPhone({ page, main, button, resize, shot, device, engine }) {
+  const { width, height } = device.screen;
+  const sessionsList = main.locator('[data-table="sessions"]');
+  const bank = main.locator('[data-table="bank"]');
+  const firstSession = sessionsList.locator(cardSelector).first();
+  const firstSet = bank.locator(cardSelector).first();
+  // Initial render must work without firing a resize event first.
+  await button("场次明细").tap();
+  await checkCards(sessionsList, 20);
+  assert.ok(await page.evaluate((w) => Math.abs(window.innerWidth - w) <= 1 &&
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, width),
+  "initial phone viewport must fit the device");
+  assert.ok((await firstSession.innerText()).includes(email));
+  assert.match(await firstSession.innerText(), /阶段 \/ 进度/);
+  assert.match(await firstSession.innerText(), /85 分/);
+  await firstSession.getByRole("button", { name: "回放" }).waitFor();
+  const sorted = page.waitForRequest((r) => r.url().includes("sort_by=overall_score"));
+  await main.getByLabel("场次明细排序字段").selectOption("overall_score");
+  await sorted;
+  await shot(engine + "-sessions-portrait");
+
+  // A landscape phone crosses the desktop width breakpoint while still using touch.
+  await resize(height, width);
+  await checkCards(sessionsList, 20);
+  assert.equal(await main.getByLabel("场次明细排序字段").inputValue(), "overall_score");
+  await firstSession.getByRole("button", { name: "回放" }).tap();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  await dialog.getByRole("button", { name: "关闭", exact: true }).tap();
+  await dialog.waitFor({ state: "hidden" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await button(/题库健康度与管理|题库管理/).tap();
+  await checkCards(bank, 60);
+  await main.getByLabel("题库健康度排序字段").selectOption("sessions_count");
+  assert.ok((await firstSet.innerText()).includes(title + "60"));
+  assert.match(await firstSet.innerText(), /使用场次/);
+  await shot(engine + "-bank-landscape");
+  await resize(width, height);
+  await checkCards(bank, 60);
+  assert.equal(await main.getByLabel("题库健康度排序字段").inputValue(), "sessions_count");
+  await firstSet.getByRole("button", { name: "停用" }).tap();
+  await firstSet.getByRole("button", { name: "启用" }).waitFor();
+  await shot(engine + "-bank-portrait");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await button("场次明细").tap();
+  await checkCards(sessionsList, 20);
+}
+
 async function main() {
   const out = process.env.CMS_SCREENSHOTS;
   if (out) await fs.mkdir(out, { recursive: true });
-  const browser = await chromium.launch({ channel: process.env.CMS_BROWSER || "msedge" });
+  const engine = process.env.CMS_MOBILE_ENGINE;
+  if (engine) assert.ok(["webkit", "chromium"].includes(engine), "Unsupported mobile engine");
+  const device = engine && devices[engine === "webkit" ? "iPhone 13" : "Pixel 7"];
+  const url = new URL("/cms/karat", process.env.CMS_BASE_URL || "http://localhost:3000");
+  const browser = engine === "webkit" ? await webkit.launch() :
+    await chromium.launch({ channel: process.env.CMS_BROWSER || (engine ? undefined : "msedge") });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true });
-    await context.route("**/api/**", mockApi);
+    const context = await browser.newContext({
+      ...(device || { viewport: { width: 1440, height: 900 }, hasTouch: true }),
+      serviceWorkers: "block",
+    });
+    await context.route("**/*", (route) => {
+      const requestUrl = new URL(route.request().url());
+      if (requestUrl.origin !== url.origin) return route.abort();
+      return requestUrl.pathname.startsWith("/api/") ? mockApi(route) : route.continue();
+    });
     await context.addInitScript((user) => {
       localStorage.setItem("user_info", JSON.stringify(user));
       localStorage.setItem("theme", "light");
@@ -102,19 +211,30 @@ async function main() {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
         "page overflow at width " + width);
       if (width < 768) {
-        assert.ok(await main.locator(".karat-viewport").evaluateAll((nodes) =>
-          nodes.every((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+        await main.locator(".karat-cards").first().waitFor();
+        assert.equal(await main.locator("[data-table] table").count(), 0);
+        assert.ok(await main.locator(cardSelector).evaluateAll((nodes) =>
+          nodes.every((el) => el.scrollWidth <= el.clientWidth + 1)
         ), "cards overflow at width " + width);
       }
     };
 
-    await page.goto((process.env.CMS_BASE_URL || "http://localhost:3000") + "/cms/karat");
+    await page.goto(url.href);
     await main.locator('[data-table="domains"]').waitFor();
+    if (device) {
+      await checkPhone({ page, main, button, resize, shot, device, engine });
+      assert.deepEqual(errors, []);
+      console.log("Karat CMS mobile cards, rotation, sorting and actions passed on " + engine);
+      return;
+    }
     await resize(320, 640);
     await shot("mobile-overview");
     await main.locator('[aria-label="岗位方向排序字段"]').selectOption("sessions");
-    assert.match(await main.locator('[data-table="domains"] tbody tr').first().innerText(), /后端/);
-    await main.locator('[data-table="domains"] tbody tr').last().tap();
+    const domains = main.locator('[data-table="domains"]');
+    await checkCards(domains, 2);
+    await checkCards(main.locator('[data-table="learners"]'), 1);
+    assert.match(await domains.locator(cardSelector).first().innerText(), /后端/);
+    await domains.locator(cardSelector).last().tap();
     const sessionsTable = main.locator('[data-table="sessions"]');
     await sessionsTable.waitFor();
     await button("筛选").tap();
@@ -171,7 +291,9 @@ async function main() {
     const sorted = page.waitForRequest((request) => request.url().includes("sort_by=overall_score"));
     await main.getByLabel("场次明细排序字段").selectOption("overall_score");
     await sorted;
-    await row.getByText("回放").tap();
+    await checkCards(sessionsTable, 20);
+    const sessionCard = sessionsTable.locator(cardSelector).first();
+    await sessionCard.getByText("回放").tap();
     const dialog = page.getByRole("dialog");
     const tabs = dialog.getByLabel("场次回放内容");
     await tabs.waitFor();
@@ -186,11 +308,11 @@ async function main() {
       )), "drawer overflow on " + tab);
     }
     await dialog.getByRole("button", { name: "关闭", exact: true }).tap();
-    await row.getByText("回放").scrollIntoViewIfNeeded();
+    await sessionCard.getByText("回放").scrollIntoViewIfNeeded();
     await shot("mobile-actions");
     await button("下一页").tap();
-    await row.getByText("林晓 21").waitFor();
-    assert.ok((await row.boundingBox()).y < 200);
+    await sessionCard.getByText("林晓 21").waitFor();
+    assert.ok((await sessionCard.boundingBox()).y < 200);
     await button("题库管理").tap();
     const bank = main.locator('[data-table="bank"]');
     await bank.waitFor();
@@ -198,10 +320,10 @@ async function main() {
     await button("筛选").tap();
     await shot("mobile-filters");
     await main.getByLabel("题组方向").selectOption("data");
-    assert.equal(await bank.locator("tbody tr").count(), 30);
+    await checkCards(bank, 30);
     await button("收起").tap();
     await main.getByLabel("题库健康度排序字段").selectOption("sessions_count");
-    assert.match(await bank.locator("tbody tr").first().innerText(), /分析与异常订单排查59/);
+    assert.match(await bank.locator(cardSelector).first().innerText(), /分析与异常订单排查59/);
     await button("停用").tap();
     await button("启用").waitFor();
     await main.getByRole("searchbox").fill("no match");
@@ -215,8 +337,45 @@ async function main() {
     assert.ok(await bank.locator(".karat-viewport").evaluate((el) =>
       el.scrollLeft > 0 && el.scrollTop === 0 && el.scrollHeight > el.clientHeight));
     await shot("desktop-bank");
+    const panel = main.locator("details").filter({ hasText: "AI 题库检查与修复" });
+    await panel.locator("summary").click();
+    await button("开始检查").click();
+    await panel.getByText("缺少第三阶段").waitFor();
+    assert.deepEqual(submissions, [{ action: "scan" }]);
+    assert.equal(await panel.getByRole("checkbox").count(), 3);
+    assert.equal(await panel.getByLabel("修复模型").inputValue(), "model-a");
+    await panel.getByLabel("修复模型").selectOption("model-b");
+    await panel.getByLabel("全选可修复题组").check();
+    await panel.getByLabel("选择题组 #3").uncheck();
+    await button("修复所选（1）").click();
+    await panel.getByText(/确认使用 Model B 修复 1 套/).waitFor();
+    await button("取消").click();
+    assert.equal(submissions.length, 1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot("desktop-maintenance");
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await resize(320, 700);
+    await button("修复所选（1）").tap();
+    await resize(390);
+    await shot("mobile-maintenance");
+    await button("确认修复").tap();
+    await panel.getByText(/修复中 0 \/ 1/).waitFor();
+    await button("场次明细").tap();
+    await button("题库管理").tap();
+    await panel.locator("summary").tap();
+    await panel.getByText("已修复 → #61").waitFor();
+    await bank.getByText("仅供回放").waitFor();
+    await main.getByRole("searchbox").fill("#1");
+    await checkCards(bank, 1);
+    assert.equal(await bank.locator(cardSelector).getByRole("button").count(), 0);
+    await main.getByRole("searchbox").fill("");
+    assert.deepEqual(submissions, [{ action: "scan" }, {
+      action: "repair", source_task_id: "job-1", model_key: "model-b", question_set_ids: [1],
+    }]);
+    assert.equal(await panel.getByLabel("选择题组 #1").count(), 0);
+    await resize(320);
     assert.deepEqual(errors, []);
-    console.log("Karat CMS layout, scrolling, mobile actions and replay passed");
+    console.log("Karat CMS layout, scrolling, mobile actions, replay and bank maintenance passed");
   } finally {
     await browser.close();
   }

@@ -1,10 +1,55 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ListFilter, Search } from "lucide-react";
 import type { SortState } from "./table-utils";
 
+// Keep phones in card mode in landscape, including WebViews with a 980px layout viewport.
+const cardQuery = "(max-width: 767.98px), (max-width: 1023.98px) and (pointer: coarse)";
+
+function subscribeToLayout(onChange: () => void) {
+  const media = window.matchMedia(cardQuery);
+  if (media.addEventListener) {
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }
+  media.addListener(onChange);
+  return () => media.removeListener(onChange);
+}
+
+export function useKaratCards() {
+  return useSyncExternalStore(subscribeToLayout, () => window.matchMedia(cardQuery).matches, () => true);
+}
+
+export function KaratCardField({
+  "data-label": label, "data-wide": wide, colSpan, className, children,
+}: {
+  "data-label"?: string;
+  "data-wide"?: boolean;
+  colSpan?: number;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={className}
+      data-label={label}
+      data-wide={wide || colSpan}
+      data-empty={colSpan}
+    >
+      {label && (
+        <div className="mb-1 font-sans text-[13px] leading-tight font-medium text-slate-500 dark:text-slate-400">
+          {label}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
 interface KaratTableProps<T extends string> {
+  cards: boolean;
+  header: ReactNode;
   label: string;
   variant: "domains" | "learners" | "sessions" | "bank";
   sort: SortState<T>;
@@ -16,7 +61,7 @@ interface KaratTableProps<T extends string> {
 }
 
 export default function KaratTable<T extends string>({
-  label, variant, sort, fields, ascendingFields = [], onSort, resetKey, children,
+  cards, header, label, variant, sort, fields, ascendingFields = [], onSort, resetKey, children,
 }: KaratTableProps<T>) {
   const viewport = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLTableElement>(null);
@@ -24,27 +69,28 @@ export default function KaratTable<T extends string>({
   const [left, setLeft] = useState(0);
 
   useEffect(() => {
-    const el = viewport.current!;
+    const el = viewport.current;
+    if (cards || !el || !table.current) return;
     const observer = new ResizeObserver(() => {
       setLimit(Math.max(0, el.scrollWidth - el.clientWidth));
       setLeft(el.scrollLeft);
     });
     observer.observe(el);
-    observer.observe(table.current!);
+    observer.observe(table.current);
     return () => observer.disconnect();
-  }, []);
+  }, [cards]);
 
   // Keep the columns in view when changing pages, filters or sort order.
   useEffect(() => {
-    viewport.current!.scrollTop = 0;
+    if (viewport.current) viewport.current.scrollTop = 0;
   }, [resetKey, sort.sortBy, sort.sortOrder]);
 
   const descending = sort.sortOrder === "desc";
   const arrowClass = "grid size-8 place-items-center rounded-lg text-teal-700 hover:bg-teal-50 disabled:opacity-30 dark:text-teal-300 dark:hover:bg-slate-800";
   return (
     <div className="karat-table" data-table={variant}>
-      {limit > 0 && (
-        <div className="hidden items-center gap-2 border-b border-slate-200 px-2 py-1 md:flex dark:border-slate-800">
+      {!cards && limit > 0 && (
+        <div className="flex items-center gap-2 border-b border-slate-200 px-2 py-1 dark:border-slate-800">
           <button
             type="button"
             className={arrowClass}
@@ -79,46 +125,55 @@ export default function KaratTable<T extends string>({
           </button>
         </div>
       )}
-      <div className="flex items-center gap-2 pb-3 text-sm md:hidden">
-        <span className="text-slate-500 dark:text-slate-400">排序</span>
-        <select
-          className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900"
-          aria-label={`${label}排序字段`}
-          value={sort.sortBy}
-          onChange={(event) => {
-            const sortBy = event.target.value as T;
-            onSort({ sortBy, sortOrder: ascendingFields.includes(sortBy) ? "asc" : "desc" });
-          }}
+      {cards ? (
+        <>
+          <div className="flex items-center gap-2 pb-3 text-sm">
+            <span className="text-slate-500 dark:text-slate-400">排序</span>
+            <select
+              className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900"
+              aria-label={`${label}排序字段`}
+              value={sort.sortBy}
+              onChange={(event) => {
+                const sortBy = event.target.value as T;
+                onSort({ sortBy, sortOrder: ascendingFields.includes(sortBy) ? "asc" : "desc" });
+              }}
+            >
+              {(variant === "domains" || variant === "bank") && (
+                <option value="">默认排序</option>
+              )}
+              {(Object.keys(fields) as T[]).map((key) => (
+                <option key={key} value={key}>{fields[key]}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!sort.sortBy}
+              onClick={() => onSort({ ...sort, sortOrder: descending ? "asc" : "desc" })}
+              className="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900"
+            >
+              {descending ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+              {descending ? "降序" : "升序"}
+            </button>
+          </div>
+          <ul role="list" aria-label={label} className="karat-cards text-sm">
+            {children}
+          </ul>
+        </>
+      ) : (
+        <div
+          ref={viewport}
+          role="region"
+          aria-label={label}
+          tabIndex={0}
+          className="karat-viewport focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-600"
+          onScroll={(event) => setLeft(event.currentTarget.scrollLeft)}
         >
-          {(variant === "domains" || variant === "bank") && (
-            <option value="">默认排序</option>
-          )}
-          {(Object.keys(fields) as T[]).map((key) => (
-            <option key={key} value={key}>{fields[key]}</option>
-          ))}
-        </select>
-        <button
-          type="button"
-          disabled={!sort.sortBy}
-          onClick={() => onSort({ ...sort, sortOrder: descending ? "asc" : "desc" })}
-          className="inline-flex h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900"
-        >
-          {descending ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-          {descending ? "降序" : "升序"}
-        </button>
-      </div>
-      <div
-        ref={viewport}
-        role="region"
-        aria-label={label}
-        tabIndex={0}
-        className="karat-viewport focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-600"
-        onScroll={(event) => setLeft(event.currentTarget.scrollLeft)}
-      >
-        <table ref={table} aria-label={label} className="w-full text-left text-sm">
-          {children}
-        </table>
-      </div>
+          <table ref={table} aria-label={label} className="w-full text-left text-sm">
+            {header}
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{children}</tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

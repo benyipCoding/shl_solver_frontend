@@ -31,7 +31,8 @@ import { useFetch } from "@/context/FetchContext";
 import PageHeading from "@/components/cms/PageHeading";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
-import KaratTable, { KaratFilters } from "@/components/cms/KaratTable";
+import KaratBankMaintenance from "@/components/cms/KaratBankMaintenance";
+import KaratTable, { KaratCardField, KaratFilters, useKaratCards } from "@/components/cms/KaratTable";
 import "./karat.css";
 import TableHeaderCell, {
   ColumnFilterOptionList,
@@ -77,6 +78,10 @@ const DIM_LABELS: Record<string, string> = {
   english_communication: "口语表达 & 长题干审题",
 };
 
+function bankStatusLabel(status: string): string {
+  return status === "superseded" ? "已归档" : status;
+}
+
 function tierBadgeClass(rec?: string | null): string {
   switch (rec) {
     case "Fast Track":
@@ -101,6 +106,12 @@ function fmtDurationMin(sec: number): string {
 
 export default function KaratAdminCmsPage() {
   const { customFetch } = useFetch();
+  const cards = useKaratCards();
+  const Row = cards ? "li" : "tr";
+  const Cell = cards ? KaratCardField : "td";
+  const panelClass = cards
+    ? ""
+    : "overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900";
 
   const [mainTab, setMainTab] = useState<"overview" | "sessions" | "bank">(
     "overview"
@@ -552,6 +563,7 @@ export default function KaratAdminCmsPage() {
       if (bankStatusFilter && q.verification_status !== bankStatusFilter)
         return false;
       if (normalizedKw) {
+        if (/^#\d+$/.test(normalizedKw)) return normalizedKw === `#${q.id}`;
         const haystack = [
           q.title,
           q.title_zh,
@@ -1072,12 +1084,13 @@ export default function KaratAdminCmsPage() {
                     </span>
                   </div>
                   <KaratTable
+                    cards={cards}
                     variant="domains"
                     label="岗位方向"
                     sort={domainSort}
                     fields={{ sessions: "场次", completion_rate: "完考率", avg_score: "均分", avg_hints: "均 Hint" }}
                     onSort={setDomainSort}
-                  >
+                    header={
                       <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
                         <tr>
                           <th className="pb-2.5 font-medium">岗位方向</th>
@@ -1155,38 +1168,38 @@ export default function KaratAdminCmsPage() {
                           />
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {sortedDomainStats.map((ds) => (
-                          <tr
-                            key={ds.domain}
-                            onClick={() =>
-                              ds.sessions > 0 &&
-                              jumpToFilteredSessions({ domain: ds.domain })
-                            }
-                            className={
-                              ds.sessions > 0
-                                ? "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                                : "opacity-55"
-                            }
-                          >
-                            <td data-wide className="py-2.5 font-medium">
-                              {DOMAIN_LABELS[ds.domain] || ds.domain}
-                            </td>
-                            <td data-label="场次" className="py-2.5 text-right font-mono">
-                              {ds.sessions}
-                            </td>
-                            <td data-label="完考率" className="py-2.5 text-right font-mono">
-                              {ds.sessions ? `${ds.completion_rate}%` : "—"}
-                            </td>
-                            <td data-label="均分" className="py-2.5 text-right font-mono font-semibold">
-                              {ds.avg_score != null ? ds.avg_score : "—"}
-                            </td>
-                            <td data-label="均 Hint" className="py-2.5 text-right font-mono">
-                              {ds.sessions ? ds.avg_hints : "—"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
+                    }
+                  >
+                    {sortedDomainStats.map((ds) => (
+                      <Row
+                        key={ds.domain}
+                        onClick={() =>
+                          ds.sessions > 0 &&
+                          jumpToFilteredSessions({ domain: ds.domain })
+                        }
+                        className={
+                          ds.sessions > 0
+                            ? "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                            : "opacity-55"
+                        }
+                      >
+                        <Cell data-wide className="py-2.5 font-medium">
+                          {DOMAIN_LABELS[ds.domain] || ds.domain}
+                        </Cell>
+                        <Cell data-label="场次" className="py-2.5 text-right font-mono">
+                          {ds.sessions}
+                        </Cell>
+                        <Cell data-label="完考率" className="py-2.5 text-right font-mono">
+                          {ds.sessions ? `${ds.completion_rate}%` : "—"}
+                        </Cell>
+                        <Cell data-label="均分" className="py-2.5 text-right font-mono font-semibold">
+                          {ds.avg_score != null ? ds.avg_score : "—"}
+                        </Cell>
+                        <Cell data-label="均 Hint" className="py-2.5 text-right font-mono">
+                          {ds.sessions ? ds.avg_hints : "—"}
+                        </Cell>
+                      </Row>
+                    ))}
                   </KaratTable>
                 </section>
               </div>
@@ -1208,12 +1221,13 @@ export default function KaratAdminCmsPage() {
                     </p>
                   ) : (
                     <KaratTable
+                      cards={cards}
                       variant="learners"
                       label="活跃学员"
                       sort={learnerSort}
                       fields={{ total_sessions: "场次", best_score: "最高分", score_lift: "首末涨分", debrief_questions: "私教追问" }}
                       onSort={setLearnerSort}
-                    >
+                      header={
                         <thead className="border-b border-slate-100 text-slate-500 dark:border-slate-800">
                           <tr>
                             <th className="pb-2.5 font-medium">学员</th>
@@ -1291,44 +1305,44 @@ export default function KaratAdminCmsPage() {
                             />
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {sortedTopLearners.map((u) => (
-                            <tr key={u.user_id}>
-                              <td data-wide className="py-2.5">
-                                <div className="font-semibold">{u.username}</div>
-                                <div className="text-sm text-slate-400">
-                                  {u.email}
-                                </div>
-                              </td>
-                              <td data-label="场次 (中/英)" className="py-2.5 text-right font-mono">
-                                {u.total_sessions} ({u.zh_sessions}/
-                                {u.en_sessions})
-                              </td>
-                              <td data-label="最高分" className="py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                                {u.best_score != null ? u.best_score : "—"}
-                              </td>
-                              <td data-label="首末涨分" className="py-2.5 text-right font-mono font-semibold">
-                                {u.score_lift != null ? (
-                                  <span
-                                    className={
-                                      u.score_lift >= 0
-                                        ? "text-emerald-600 dark:text-emerald-400"
-                                        : "text-rose-500"
-                                    }
-                                  >
-                                    {u.score_lift >= 0 ? "+" : ""}
-                                    {u.score_lift}
-                                  </span>
-                                ) : (
-                                  "—"
-                                )}
-                              </td>
-                              <td data-label="私教追问" className="py-2.5 text-right font-mono">
-                                {u.debrief_questions}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
+                      }
+                    >
+                      {sortedTopLearners.map((u) => (
+                        <Row key={u.user_id}>
+                          <Cell data-wide className="py-2.5">
+                            <div className="font-semibold">{u.username}</div>
+                            <div className="text-sm text-slate-400">
+                              {u.email}
+                            </div>
+                          </Cell>
+                          <Cell data-label="场次 (中/英)" className="py-2.5 text-right font-mono">
+                            {u.total_sessions} ({u.zh_sessions}/
+                            {u.en_sessions})
+                          </Cell>
+                          <Cell data-label="最高分" className="py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                            {u.best_score != null ? u.best_score : "—"}
+                          </Cell>
+                          <Cell data-label="首末涨分" className="py-2.5 text-right font-mono font-semibold">
+                            {u.score_lift != null ? (
+                              <span
+                                className={
+                                  u.score_lift >= 0
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-rose-500"
+                                }
+                              >
+                                {u.score_lift >= 0 ? "+" : ""}
+                                {u.score_lift}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </Cell>
+                          <Cell data-label="私教追问" className="py-2.5 text-right font-mono">
+                            {u.debrief_questions}
+                          </Cell>
+                        </Row>
+                      ))}
                     </KaratTable>
                   )}
                 </section>
@@ -1515,7 +1529,7 @@ export default function KaratAdminCmsPage() {
           </KaratFilters>
 
           {/* Sessions Table */}
-          <div ref={sessionsPanel} className="scroll-mt-20 md:overflow-hidden md:rounded-2xl md:border md:border-slate-200 md:bg-white md:dark:border-slate-800 md:dark:bg-slate-900">
+          <div ref={sessionsPanel} className={`scroll-mt-20 ${panelClass}`}>
             {loadingSessions && !sessionsData ? (
               <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
@@ -1524,6 +1538,7 @@ export default function KaratAdminCmsPage() {
             ) : (
               <>
                 <KaratTable
+                  cards={cards}
                   variant="sessions"
                   label="场次明细"
                   sort={sessionSort}
@@ -1541,7 +1556,7 @@ export default function KaratAdminCmsPage() {
                     setSessionSort(next);
                   }}
                   resetKey={JSON.stringify([page, days, keyword, ...sessionFilters])}
-                >
+                  header={
                     <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
                       <tr>
                         <TableHeaderCell
@@ -1819,251 +1834,251 @@ export default function KaratAdminCmsPage() {
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {!sessionsData || sessionsData.items.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={8}
-                            className="py-16 text-center text-sm text-slate-400"
-                          >
-                            没有匹配筛选条件的 Karat 模拟考场次。
-                          </td>
-                        </tr>
-                      ) : (
-                        sessionsData.items.map((item: KaratAdminSessionItem) => (
-                        <tr
-                          key={item.session_uid}
-                          className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
-                        >
-                          <td data-wide className="px-4 py-3">
-                            <div className="font-semibold">{item.username}</div>
-                            <div className="text-sm text-slate-400">
-                              {item.email}
-                            </div>
-                          </td>
-                          <td data-wide className="px-4 py-3 md:max-w-72 md:min-w-64">
-                            <div className="font-medium">
-                              {item.question_title}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-500">
-                              <span>
-                                {DOMAIN_LABELS[item.domain] || item.domain}
-                              </span>
-                              <span>·</span>
-                              <span className="uppercase">{item.language}</span>
-                              <span>·</span>
-                              <span>
-                                {item.interview_language === "zh"
-                                  ? "中文"
-                                  : "EN"}
-                              </span>
-                              {item.coding_style === "debug_modify" && (
-                                <span className="rounded bg-amber-500/15 px-1.5 font-medium text-amber-700 dark:text-amber-300">
-                                  排错改造
-                                </span>
-                              )}
-                              {item.is_redo && (
-                                <span className="rounded bg-violet-500/15 px-1.5 text-violet-600 dark:text-violet-300">
-                                  Redo
-                                </span>
-                              )}
-                              {item.is_shared && (
-                                <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 font-medium text-emerald-700 dark:text-emerald-300">
-                                  <Link2 size={12} />
-                                  已分享
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td data-label="阶段 / 进度" className="px-4 py-3">
-                            <div className="font-mono font-medium">
-                              {item.phase}
-                            </div>
-                            <div className="text-sm text-slate-400">
-                              Part {item.unlocked_part} ·{" "}
-                              {fmtDurationMin(item.duration_used_seconds)}
-                            </div>
-                          </td>
-                          <td data-label="评级 / 得分" className="px-4 py-3 md:min-w-44">
-                            {item.karat_recommendation ? (
-                              <div className="space-y-1">
-                                <span
-                                  className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${tierBadgeClass(
-                                    item.karat_recommendation
-                                  )}`}
-                                >
-                                  {item.karat_recommendation}
-                                </span>
-                                <div className="font-mono font-bold">
-                                  {item.overall_score} 分
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">未评级</span>
-                            )}
-                          </td>
-                          <td data-label="体验指标" data-wide className="px-4 py-3 font-mono text-sm">
-                            <div>
-                              延迟{" "}
-                              <span
-                                className={
-                                  (item.avg_latency_ms || 0) >= 5000
-                                    ? "font-bold text-rose-600 dark:text-rose-400"
-                                    : ""
-                                }
-                              >
-                                {item.avg_latency_ms != null
-                                  ? `${item.avg_latency_ms}ms`
-                                  : "—"}
-                              </span>
-                            </div>
-                            <div className="text-slate-500">
-                              {item.turn_count} 轮 · 跑码 {item.code_run_count} ·
-                              Hint {item.hint_count} · 私教{" "}
-                              {item.debrief_question_count}
-                            </div>
-                          </td>
-                          <td data-label="摩擦标记" data-wide className="px-4 py-3 md:min-w-44">
-                            {item.friction_flags.length === 0 ? (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
-                                独立正常
-                              </span>
-                            ) : (
-                              <div className="flex flex-wrap gap-1">
-                                {item.integrity_level === "low" && (
-                                  <span className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300">
-                                    含金量低
-                                  </span>
-                                )}
-                                {item.friction_flags.map((f) => {
-                                  const isAiAudit = f === "含AI辅助作答";
-                                  const isChain = f === "切屏+粘贴链路";
-                                  const isPaste = f === "外部粘贴";
-                                  const isAway = f === "频繁切屏";
-                                  const isCopy = f === "复制题干";
-                                  let label = f;
-                                  if (isAiAudit && (item.ai_assist_count ?? 0) > 0) {
-                                    label = `AI辅助 ×${item.ai_assist_count}`;
-                                  } else if (isPaste && (item.external_paste_count ?? 0) > 0) {
-                                    label = `外部粘贴 ×${item.external_paste_count}`;
-                                  } else if (isAway && (item.away_count ?? 0) > 0) {
-                                    label = `切屏 ${item.away_count}次(${item.away_total_seconds ?? 0}s)`;
-                                  } else if (isCopy && (item.prompt_copy_count ?? 0) > 0) {
-                                    label = `复制题干 ×${item.prompt_copy_count}`;
-                                  }
-                                  const cls = isChain
-                                    ? "border border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold"
-                                    : isAiAudit || isPaste || isAway || isCopy
-                                      ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300";
-                                  return (
-                                    <span
-                                      key={f}
-                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${cls}`}
-                                    >
-                                      {isAiAudit && <Bot size={13} />}
-                                      {label}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </td>
-                          <td data-wide className="px-4 py-3 text-slate-500 max-md:row-start-1 max-md:text-xs md:whitespace-nowrap dark:text-slate-400">
-                            <span className="inline-flex items-center gap-1">
-                              <Clock size={13} />
-                              {formatDateTime(item.created_at)}
+                  }
+                >
+                  {!sessionsData || sessionsData.items.length === 0 ? (
+                    <Row>
+                      <Cell
+                        colSpan={8}
+                        className="py-16 text-center text-sm text-slate-400"
+                      >
+                        没有匹配筛选条件的 Karat 模拟考场次。
+                      </Cell>
+                    </Row>
+                  ) : (
+                    sessionsData.items.map((item: KaratAdminSessionItem) => (
+                      <Row
+                        key={item.session_uid}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                      >
+                        <Cell data-wide className="px-4 py-3">
+                          <div className="font-semibold">{item.username}</div>
+                          <div className="text-sm text-slate-400">
+                            {item.email}
+                          </div>
+                        </Cell>
+                        <Cell data-wide className="px-4 py-3 md:max-w-72 md:min-w-64">
+                          <div className="font-medium">
+                            {item.question_title}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-500">
+                            <span>
+                              {DOMAIN_LABELS[item.domain] || item.domain}
                             </span>
-                          </td>
-                          <td data-wide className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              {item.karat_recommendation && (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={shareBusyUid === item.session_uid}
-                                    onClick={() =>
-                                      void handleAdminEnableOrCopyShare(
-                                        item.session_uid,
-                                        item.share_token
-                                      )
-                                    }
-                                    title={
-                                      item.is_shared
-                                        ? "复制该场次的只读分享链接"
-                                        : "开启并复制该场次的只读分享链接"
-                                    }
-                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition disabled:opacity-40 ${
-                                      item.is_shared
-                                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
-                                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                                    }`}
-                                  >
-                                    {shareBusyUid === item.session_uid ? (
-                                      <LoaderCircle size={14} className="animate-spin" />
-                                    ) : (
-                                      <>
-                                        <Share2 size={14} className="max-md:hidden" />
-                                        <span className="md:hidden">{item.is_shared ? "复制" : "分享"}</span>
-                                      </>
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={exportBusyUid === item.session_uid}
-                                    onClick={() =>
-                                      void handleAdminExportReport(
-                                        item.session_uid,
-                                        "pdf",
-                                        { name: item.username, email: item.email }
-                                      )
-                                    }
-                                    title="导出 PDF / 打印完整评估报告"
-                                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                                  >
-                                    {exportBusyUid === item.session_uid ? (
-                                      <LoaderCircle size={14} className="animate-spin" />
-                                    ) : (
-                                      <>
-                                        <Printer size={14} className="max-md:hidden" />
-                                        <span className="md:hidden">PDF</span>
-                                      </>
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={exportBusyUid === item.session_uid}
-                                    onClick={() =>
-                                      void handleAdminExportReport(
-                                        item.session_uid,
-                                        "md",
-                                        { name: item.username, email: item.email }
-                                      )
-                                    }
-                                    title="导出 Markdown (.md) 评估报告"
-                                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                                  >
-                                    <Download size={14} className="max-md:hidden" />
-                                    <span className="md:hidden">MD</span>
-                                  </button>
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void openSessionInspector(item.session_uid)
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white hover:bg-teal-500"
+                            <span>·</span>
+                            <span className="uppercase">{item.language}</span>
+                            <span>·</span>
+                            <span>
+                              {item.interview_language === "zh"
+                                ? "中文"
+                                : "EN"}
+                            </span>
+                            {item.coding_style === "debug_modify" && (
+                              <span className="rounded bg-amber-500/15 px-1.5 font-medium text-amber-700 dark:text-amber-300">
+                                排错改造
+                              </span>
+                            )}
+                            {item.is_redo && (
+                              <span className="rounded bg-violet-500/15 px-1.5 text-violet-600 dark:text-violet-300">
+                                Redo
+                              </span>
+                            )}
+                            {item.is_shared && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                                <Link2 size={12} />
+                                已分享
+                              </span>
+                            )}
+                          </div>
+                        </Cell>
+                        <Cell data-label="阶段 / 进度" className="px-4 py-3">
+                          <div className="font-mono font-medium">
+                            {item.phase}
+                          </div>
+                          <div className="text-sm text-slate-400">
+                            Part {item.unlocked_part} ·{" "}
+                            {fmtDurationMin(item.duration_used_seconds)}
+                          </div>
+                        </Cell>
+                        <Cell data-label="评级 / 得分" className="px-4 py-3 md:min-w-44">
+                          {item.karat_recommendation ? (
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${tierBadgeClass(
+                                  item.karat_recommendation
+                                )}`}
                               >
-                                <Eye size={14} />
-                                回放
-                              </button>
+                                {item.karat_recommendation}
+                              </span>
+                              <div className="font-mono font-bold">
+                                {item.overall_score} 分
+                              </div>
                             </div>
-                          </td>
-                        </tr>
-                        ))
-                      )}
-                    </tbody>
+                          ) : (
+                            <span className="text-slate-400">未评级</span>
+                          )}
+                        </Cell>
+                        <Cell data-label="体验指标" data-wide className="px-4 py-3 font-mono text-sm">
+                          <div>
+                            延迟{" "}
+                            <span
+                              className={
+                                (item.avg_latency_ms || 0) >= 5000
+                                  ? "font-bold text-rose-600 dark:text-rose-400"
+                                  : ""
+                              }
+                            >
+                              {item.avg_latency_ms != null
+                                ? `${item.avg_latency_ms}ms`
+                                : "—"}
+                            </span>
+                          </div>
+                          <div className="text-slate-500">
+                            {item.turn_count} 轮 · 跑码 {item.code_run_count} ·
+                            Hint {item.hint_count} · 私教{" "}
+                            {item.debrief_question_count}
+                          </div>
+                        </Cell>
+                        <Cell data-label="摩擦标记" data-wide className="px-4 py-3 md:min-w-44">
+                          {item.friction_flags.length === 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
+                              独立正常
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {item.integrity_level === "low" && (
+                                <span className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300">
+                                  含金量低
+                                </span>
+                              )}
+                              {item.friction_flags.map((f) => {
+                                const isAiAudit = f === "含AI辅助作答";
+                                const isChain = f === "切屏+粘贴链路";
+                                const isPaste = f === "外部粘贴";
+                                const isAway = f === "频繁切屏";
+                                const isCopy = f === "复制题干";
+                                let label = f;
+                                if (isAiAudit && (item.ai_assist_count ?? 0) > 0) {
+                                  label = `AI辅助 ×${item.ai_assist_count}`;
+                                } else if (isPaste && (item.external_paste_count ?? 0) > 0) {
+                                  label = `外部粘贴 ×${item.external_paste_count}`;
+                                } else if (isAway && (item.away_count ?? 0) > 0) {
+                                  label = `切屏 ${item.away_count}次(${item.away_total_seconds ?? 0}s)`;
+                                } else if (isCopy && (item.prompt_copy_count ?? 0) > 0) {
+                                  label = `复制题干 ×${item.prompt_copy_count}`;
+                                }
+                                const cls = isChain
+                                  ? "border border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold"
+                                  : isAiAudit || isPaste || isAway || isCopy
+                                    ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-rose-500/15 text-rose-700 dark:text-rose-300";
+                                return (
+                                  <span
+                                    key={f}
+                                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${cls}`}
+                                  >
+                                    {isAiAudit && <Bot size={13} />}
+                                    {label}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </Cell>
+                        <Cell
+                          data-wide
+                          className={cards
+                            ? "row-start-1 text-xs text-slate-500 dark:text-slate-400"
+                            : "px-4 py-3 whitespace-nowrap text-slate-500 dark:text-slate-400"}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <Clock size={13} />
+                            {formatDateTime(item.created_at)}
+                          </span>
+                        </Cell>
+                        <Cell data-wide className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {item.karat_recommendation && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={shareBusyUid === item.session_uid}
+                                  onClick={() =>
+                                    void handleAdminEnableOrCopyShare(
+                                      item.session_uid,
+                                      item.share_token
+                                    )
+                                  }
+                                  title={
+                                    item.is_shared
+                                      ? "复制该场次的只读分享链接"
+                                      : "开启并复制该场次的只读分享链接"
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition disabled:opacity-40 ${
+                                    item.is_shared
+                                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                  }`}
+                                >
+                                  {shareBusyUid === item.session_uid ? (
+                                    <LoaderCircle size={14} className="animate-spin" />
+                                  ) : cards ? (
+                                    item.is_shared ? "复制" : "分享"
+                                  ) : (
+                                    <Share2 size={14} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={exportBusyUid === item.session_uid}
+                                  onClick={() =>
+                                    void handleAdminExportReport(
+                                      item.session_uid,
+                                      "pdf",
+                                      { name: item.username, email: item.email }
+                                    )
+                                  }
+                                  title="导出 PDF / 打印完整评估报告"
+                                  className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                >
+                                  {exportBusyUid === item.session_uid ? (
+                                    <LoaderCircle size={14} className="animate-spin" />
+                                  ) : (
+                                    cards ? "PDF" : <Printer size={14} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={exportBusyUid === item.session_uid}
+                                  onClick={() =>
+                                    void handleAdminExportReport(
+                                      item.session_uid,
+                                      "md",
+                                      { name: item.username, email: item.email }
+                                    )
+                                  }
+                                  title="导出 Markdown (.md) 评估报告"
+                                  className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                >
+                                  {cards ? "MD" : <Download size={14} />}
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void openSessionInspector(item.session_uid)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white hover:bg-teal-500"
+                            >
+                              <Eye size={14} />
+                              回放
+                            </button>
+                          </div>
+                        </Cell>
+                      </Row>
+                    ))
+                  )}
                 </KaratTable>
 
                 {/* Pagination */}
@@ -2105,10 +2120,15 @@ export default function KaratAdminCmsPage() {
       {/* ===================================================================== */}
       {mainTab === "bank" && (
         <div className="space-y-4">
+          <KaratBankMaintenance
+            bank={loadingBank ? null : questionSets}
+            onRefresh={loadQuestionBank}
+            domains={DOMAIN_LABELS}
+          />
           <KaratFilters
             search={bankKeyword}
             onSearch={setBankKeyword}
-            placeholder="搜索题组、Slug 或创建者"
+            placeholder="搜索题组、#编号、Slug 或创建者"
             active={bankFilters.filter(Boolean).length}
             summary={
               <span className="ml-auto text-xs text-slate-500 max-md:w-full max-md:text-right dark:text-slate-400">
@@ -2166,7 +2186,7 @@ export default function KaratAdminCmsPage() {
               <option value="">全部状态</option>
               {availableBankStatuses.map((st) => (
                 <option key={st} value={st}>
-                  {st}
+                  {bankStatusLabel(st)}
                 </option>
               ))}
             </select>
@@ -2181,7 +2201,7 @@ export default function KaratAdminCmsPage() {
             </button>
           </KaratFilters>
 
-          <div className="md:overflow-hidden md:rounded-2xl md:border md:border-slate-200 md:bg-white md:dark:border-slate-800 md:dark:bg-slate-900">
+          <div className={panelClass}>
             {loadingBank && questionSets.length === 0 ? (
               <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
@@ -2189,6 +2209,7 @@ export default function KaratAdminCmsPage() {
               </div>
             ) : (
               <KaratTable
+                cards={cards}
                 variant="bank"
                 label="题库健康度"
                 sort={bankSort}
@@ -2203,7 +2224,7 @@ export default function KaratAdminCmsPage() {
                 ascendingFields={["title", "domain"]}
                 onSort={setBankSort}
                 resetKey={JSON.stringify([bankKeyword, ...bankFilters])}
-              >
+                header={
                   <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
                     <tr>
                       <TableHeaderCell
@@ -2375,7 +2396,7 @@ export default function KaratAdminCmsPage() {
                               { value: "", label: "全部状态" },
                               ...availableBankStatuses.map((st) => ({
                                 value: st,
-                                label: st,
+                                label: bankStatusLabel(st),
                               })),
                             ]}
                             onChange={setBankStatusFilter}
@@ -2388,39 +2409,40 @@ export default function KaratAdminCmsPage() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredQuestionSets.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={9}
-                          className="py-16 text-center text-sm text-slate-400"
-                        >
-                          没有匹配筛选条件的题组。
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredQuestionSets.map((q) => (
-                    <tr
+                }
+              >
+                {filteredQuestionSets.length === 0 ? (
+                  <Row>
+                    <Cell
+                      colSpan={9}
+                      className="py-16 text-center text-sm text-slate-400"
+                    >
+                      没有匹配筛选条件的题组。
+                    </Cell>
+                  </Row>
+                ) : (
+                  filteredQuestionSets.map((q) => (
+                    <Row
                       key={q.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                     >
-                      <td data-wide className="max-w-[300px] px-4 py-3">
+                      <Cell data-wide className="max-w-[300px] px-4 py-3">
                         <div className="font-semibold">
                           {q.title_zh || q.title}
                         </div>
                         <div className="font-mono text-sm text-slate-400">
-                          {q.slug}
+                          #{q.id} · {q.slug}
                         </div>
-                      </td>
-                      <td data-wide className="px-4 py-3 md:min-w-44">
+                      </Cell>
+                      <Cell data-wide className="px-4 py-3 md:min-w-44">
                         <span className="font-medium">
                           {DOMAIN_LABELS[q.domain] || q.domain}
                         </span>
                         <span className="ml-1.5 uppercase text-slate-400">
                           {q.level}
                         </span>
-                      </td>
-                      <td data-wide className="px-4 py-3 md:min-w-36">
+                      </Cell>
+                      <Cell data-wide className="px-4 py-3 md:min-w-36">
                         {q.is_seeded ? (
                           <span className="rounded-md bg-teal-500/15 px-2 py-0.5 font-medium text-teal-700 dark:text-teal-300">
                             内置双语题库
@@ -2430,50 +2452,51 @@ export default function KaratAdminCmsPage() {
                             AI 定制（{q.creator_username || "用户"}）
                           </span>
                         )}
-                      </td>
-                      <td data-label="使用场次" className="px-4 py-3 text-right font-mono">
+                      </Cell>
+                      <Cell data-label="使用场次" className="px-4 py-3 text-right font-mono">
                         {q.sessions_count}
-                      </td>
-                      <td data-label="完考率" className="px-4 py-3 text-right font-mono">
+                      </Cell>
+                      <Cell data-label="完考率" className="px-4 py-3 text-right font-mono">
                         {q.sessions_count ? `${q.completion_rate}%` : "—"}
-                      </td>
-                      <td data-label="均分" className="px-4 py-3 text-right font-mono font-semibold">
+                      </Cell>
+                      <Cell data-label="均分" className="px-4 py-3 text-right font-mono font-semibold">
                         {q.avg_score != null ? q.avg_score : "—"}
-                      </td>
-                      <td data-label="均 Hint / 解锁" className="px-4 py-3 text-right font-mono">
+                      </Cell>
+                      <Cell data-label="均 Hint / 解锁" className="px-4 py-3 text-right font-mono">
                         {q.sessions_count
                           ? `${q.avg_hints ?? 0} / P${q.avg_unlocked_part ?? 0}`
                           : "—"}
-                      </td>
-                      <td className="px-4 py-3 md:whitespace-nowrap">
+                      </Cell>
+                      <Cell className="px-4 py-3 md:whitespace-nowrap">
                         <span
                           className={`rounded-full px-2.5 py-0.5 font-semibold ${
                             q.verification_status === "verified"
                               ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : q.verification_status === "disabled"
+                              : ["disabled", "superseded"].includes(q.verification_status)
                                 ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
                                 : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
                           }`}
                         >
-                          {q.verification_status}
+                          {bankStatusLabel(q.verification_status)}
                         </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={updatingQsetId === q.id}
-                          onClick={() => void handleToggleQuestionSet(q)}
-                          className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                        >
-                          {q.verification_status === "verified"
-                            ? "停用"
-                            : "启用"}
-                        </button>
-                      </td>
-                    </tr>
-                      ))
-                    )}
-                  </tbody>
+                      </Cell>
+                      <Cell className="px-4 py-3 text-right">
+                        {q.verification_status === "superseded" ? (
+                          <span className="text-slate-500 dark:text-slate-400">仅供回放</span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingQsetId === q.id}
+                            onClick={() => void handleToggleQuestionSet(q)}
+                            className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                          >
+                            {q.verification_status === "verified" ? "停用" : "启用"}
+                          </button>
+                        )}
+                      </Cell>
+                    </Row>
+                  ))
+                )}
               </KaratTable>
             )}
           </div>

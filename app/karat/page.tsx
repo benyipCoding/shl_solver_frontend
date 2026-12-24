@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -46,6 +46,10 @@ import {
   KaratSpeechRate,
   KaratTemplateType,
 } from "@/interfaces/karat";
+
+// 内测期间，配置页只开放单题模板。
+const BETA_TEMPLATE: KaratTemplateType = "coding_1";
+const GENERATION_TIMEOUT_MS = 10 * 60 * 1000;
 
 function recommendationBadgeStyle(rec?: string | null): string {
   switch (rec) {
@@ -113,8 +117,6 @@ export default function KaratLobbyPage() {
   const [interviewLanguage, setInterviewLanguage] =
     useState<KaratInterviewLanguage>("zh");
   const [level, setLevel] = useState<KaratLevel>("mid");
-  const [templateType, setTemplateType] =
-    useState<KaratTemplateType>("coding_1");
   const [mode, setMode] = useState<KaratMode>("practice");
   const [codingStyle, setCodingStyle] =
     useState<KaratCodingStylePreference>("random");
@@ -125,6 +127,14 @@ export default function KaratLobbyPage() {
   const [interviewerModel, setInterviewerModel] = useState<string>("");
   const [evaluatorModel, setEvaluatorModel] = useState<string>("");
   const [focusTopic, setFocusTopic] = useState<string>("");
+
+  const generation = useRef<AbortController | null>(null);
+  const latestSelection = useRef({ domain, level, language, questionSetId });
+  useEffect(() => {
+    latestSelection.current = { domain, level, language, questionSetId };
+  }, [domain, level, language, questionSetId]);
+
+  useEffect(() => () => generation.current?.abort(), []);
 
   // Mic Check Hook
   const micTester = useVoiceRecorder();
@@ -152,18 +162,11 @@ export default function KaratLobbyPage() {
             ? cur
             : optData.defaults.evaluator_model_key
         );
-        const tplKeys = new Set((optData.templates || []).map((t) => t.key));
-        setTemplateType((cur) =>
-          cur && tplKeys.has(cur)
-            ? cur
-            : optData.defaults.template_type || "coding_1"
-        );
       }
       if (histRes.ok) {
         const histData: KaratHistoryItem[] = await histRes.json();
         setHistory(Array.isArray(histData) ? histData : []);
       }
-      return optData;
     } catch {
       toast.error("加载 Karat 备考配置失败");
     } finally {
@@ -180,9 +183,8 @@ export default function KaratLobbyPage() {
     [options, domain]
   );
 
-  const currentTemplateOption = useMemo(
-    () => options?.templates.find((t) => t.key === templateType),
-    [options, templateType]
+  const currentTemplateOption = options?.templates.find(
+    (t) => t.key === BETA_TEMPLATE
   );
 
   const growthStats = useMemo(() => {
@@ -256,7 +258,7 @@ export default function KaratLobbyPage() {
           body: JSON.stringify({
             domain,
             level,
-            template_type: templateType,
+            template_type: BETA_TEMPLATE,
             interview_language: interviewLanguage,
             mode,
             coding_style: codingStyle,
@@ -285,16 +287,24 @@ export default function KaratLobbyPage() {
   };
 
   const handleGenerateFreshQuestionSet = async () => {
+    if (generation.current) return;
+    const controller = new AbortController();
+    generation.current = controller;
+    const { signal } = controller;
+    const selection = latestSelection.current;
     setGeneratingSet(true);
+    let phase: "starting" | "polling" | "refreshing" = "starting";
     try {
       const res = await customFetch(
         "/api/karat/question-sets/generate",
         {
           method: "POST",
+          signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             domain,
             level,
+            language,
             focus_topic: focusTopic.trim() || undefined,
             model_key: evaluatorModel || undefined,
           }),
@@ -302,48 +312,74 @@ export default function KaratLobbyPage() {
         true
       );
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || !data.task_id) {
         toast.error(data.error || "启动 AI 出题失败");
-        setGeneratingSet(false);
         return;
       }
-      const taskId = data.task_id;
-      toast("AI 正在生成套题并在沙箱中自检测试用例...", {
-        icon: "✨",
-      });
-      for (let i = 0; i < 45; i++) {
-        await new Promise((r) => setTimeout(r, 3000));
-        const poll = await customFetch(`/api/karat/task/${taskId}`, {}, true);
-        if (!poll.ok) continue;
+      phase = "polling";
+      const taskPath = `/api/karat/task/${encodeURIComponent(data.task_id)}`;
+      const deadline = Date.now() + GENERATION_TIMEOUT_MS;
+      let failures = 0;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        if (signal.aborted) return;
+        // A transient polling failure must never re-submit the generation request.
+        const poll = await customFetch(
+          taskPath, { signal, cache: "no-store" }, true
+        ).catch(() => null);
+        if (!poll || poll.status >= 500 || poll.status === 429) {
+          if (signal.aborted) return;
+          if (++failures < 3) continue;
+          throw new Error("Question generation status unavailable");
+        }
+        failures = 0;
         const pollData = await poll.json();
-        if (pollData.status === "COMPLETED") {
-          toast.success(
-            `新题已通过沙箱校验入库：${pollData.result?.title || ""}`
-          );
-          setFocusTopic("");
-          const refreshed = await loadLobbyData();
-          const generated = refreshed?.question_sets.find(
-            (q) => q.id === pollData.result?.question_set_id
-          );
-          if (generated?.supported_languages.includes(language)) {
-            setQuestionSetId(generated.id);
-          } else if (generated) {
-            toast(`新题不支持 ${language.toUpperCase()}，已保留原有选择`);
-          }
-          setGeneratingSet(false);
+        if (!poll.ok || pollData.status === "FAILED") {
+          toast.error(pollData.error || "AI 出题失败，请稍后重试");
           return;
         }
-        if (pollData.status === "FAILED") {
-          toast.error(`AI 出题未通过校验：${pollData.error || "请重试"}`);
-          setGeneratingSet(false);
+        if (pollData.status === "PENDING" || pollData.status === "PROCESSING") continue;
+        if (pollData.status !== "COMPLETED") throw new Error("Unknown generation status");
+
+        phase = "refreshing";
+        const response = await customFetch(
+          "/api/karat/options", { signal, cache: "no-store" }, true
+        );
+        if (!response.ok) throw new Error("Failed to refresh question sets");
+        const refreshed: KaratOptionsResponse = await response.json();
+        const generated = refreshed.question_sets.find(
+          (q) => q.id === pollData.result?.question_set_id
+        );
+        if (signal.aborted) return;
+        setOptions(refreshed);
+        if (!generated) {
+          toast("新题已生成，请稍后刷新题库查看");
           return;
         }
+        // Keep any changes the user made while generation and validation ran.
+        if (
+          selection !== latestSelection.current ||
+          generated.domain !== domain ||
+          generated.level !== level ||
+          !generated.supported_languages.includes(language)
+        ) {
+          toast.success("新题已入库，已保留当前考试配置");
+          return;
+        }
+        setFocusTopic((current) => current === focusTopic ? "" : current);
+        setQuestionSetId(generated.id);
+        toast.success(`新题通过校验，已选中「${generated.title_zh || generated.title}」`);
+        return;
       }
-      toast.error("AI 出题超时，请稍后刷新查看");
+      toast("出题仍在后台进行，请稍后刷新题库查看");
     } catch {
-      toast.error("AI 出题请求异常");
+      if (signal.aborted) return;
+      if (phase === "refreshing") toast("新题已入库，请刷新页面查看");
+      else if (phase === "polling") toast.error("暂时无法查询出题进度，请稍后刷新题库查看");
+      else toast.error("启动 AI 出题失败，请检查网络后重试");
     } finally {
-      setGeneratingSet(false);
+      generation.current = null;
+      if (!signal.aborted) setGeneratingSet(false);
     }
   };
 
@@ -386,7 +422,7 @@ export default function KaratLobbyPage() {
               <InfoTooltip
                 placement="bottom"
                 title="Karat 模拟面试工作台"
-                content="全流程复刻真实 Karat 技术面试：中/英双语语音面试官、Docker 隔离沙箱编码与 SQL 实战（支持自定义 1~3 道代码题），考后按 Karat 官方四档标准评级并提供深度复盘与 AI 一对一私教辅导。"
+                content="全流程复刻真实 Karat 技术面试：中/英双语语音面试官、Docker 隔离沙箱编码与 SQL 实战（内测期间每场 1 道代码题），考后按 Karat 官方四档标准评级并提供深度复盘与 AI 一对一私教辅导。"
               />
             </div>
           </div>
@@ -663,7 +699,7 @@ export default function KaratLobbyPage() {
                       </KaratTooltip>
                       <KaratTooltip
                         title="从零递进实现（Greenfield）"
-                        content="空白函数模板起步，从 0 到 1 独立实现本场配置的 1~3 道工程编程题。"
+                        content="从空白函数模板开始，独立完成本场工程编程题。"
                         delayMs={140}
                       >
                         <button
@@ -729,15 +765,13 @@ export default function KaratLobbyPage() {
                       )}
                     </div>
                     <select
-                      value={templateType}
-                      onChange={(e) =>
-                        setTemplateType(e.target.value as KaratTemplateType)
-                      }
+                      aria-label="代码题数量"
+                      defaultValue={BETA_TEMPLATE}
                       className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
                       {(options?.templates || []).map((t) => (
-                        <option key={t.key} value={t.key}>
-                          {t.label}
+                        <option key={t.key} value={t.key} disabled={t.key !== BETA_TEMPLATE}>
+                          {t.key === BETA_TEMPLATE ? t.label : `${t.label} · 内测暂未开放`}
                         </option>
                       ))}
                     </select>
@@ -861,7 +895,7 @@ export default function KaratLobbyPage() {
                   </h2>
                   <InfoTooltip
                     title="AI 定制出题与沙箱自检"
-                    content="输入想专项练习的考点主题后，AI 会即时生成全新的 Karat 三阶段真题，并自动在 Docker 沙箱内跑通参考解与全部测试用例，验证通过后自动加入题库。"
+                    content="每套包含至少 3 道技术问答和 3 道编程题，每道编程题均有从零实现和排错改造两个版本。套题通过沙箱校验后入库，内测期间每场抽取 1 道编程题。"
                   />
                 </div>
 
@@ -876,12 +910,13 @@ export default function KaratLobbyPage() {
                     />
                     <KaratTooltip
                       title="生成并沙箱自检新题"
-                      content="基于当前所选岗位方向与职级生成新题，耗时约 20–40 秒。"
+                      content={`按当前岗位方向、职级和 ${language.toUpperCase()} 生成新题。生成和校验可能需要几分钟。`}
                       delayMs={180}
                     >
                       <button
                         onClick={handleGenerateFreshQuestionSet}
                         disabled={generatingSet}
+                        aria-busy={generatingSet}
                         className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0 transition"
                       >
                         {generatingSet ? (
@@ -889,7 +924,7 @@ export default function KaratLobbyPage() {
                         ) : (
                           <Wand2 className="w-4 h-4" />
                         )}
-                        AI 生成新题
+                        {generatingSet ? "生成并校验中…" : "AI 生成新题"}
                       </button>
                     </KaratTooltip>
                   </div>
