@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import toast from "react-hot-toast";
@@ -42,6 +42,8 @@ import {
 import UserHeaderActions from "@/components/common/UserHeaderActions";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
 import KaratDebriefCoachPanel from "@/components/karat/KaratDebriefCoachPanel";
+import { useKaratSessionCreation } from "@/components/karat/hooks/useKaratSessionCreation";
+import KaratSessionQuotaNotice from "@/components/karat/KaratSessionQuotaNotice";
 import { useFetch } from "@/context/FetchContext";
 import {
   DebriefCoachMessage,
@@ -149,8 +151,8 @@ function formatDuration(sec: number): string {
 
 export default function KaratReportPage() {
   const params = useParams<{ uid: string }>();
-  const router = useRouter();
   const { customFetch } = useFetch();
+  const { quota, creating: redoing, exhausted, createSession } = useKaratSessionCreation({ loadQuota: true });
 
   const [report, setReport] = useState<KaratEvaluationReport | null>(null);
   const [coachMessages, setCoachMessages] = useState<DebriefCoachMessage[]>([]);
@@ -160,7 +162,6 @@ export default function KaratReportPage() {
   const [activeTab, setActiveTab] = useState<
     "debrief" | "technical" | "english" | "coach" | "transcript"
   >("debrief");
-  const [redoing, setRedoing] = useState(false);
   const [regeneratingDebrief, setRegeneratingDebrief] = useState(false);
   const [expandedPrompts, setExpandedPrompts] = useState<Record<number, boolean>>({});
   const [expandedBuggyStarter, setExpandedBuggyStarter] = useState<
@@ -229,39 +230,18 @@ export default function KaratReportPage() {
     };
   }, []);
 
-  const handleRedo = async (targetLanguage?: "en" | "zh") => {
+  const handleRedo = (targetLanguage?: "en" | "zh") => {
     if (!report) return;
-    setRedoing(true);
-    try {
-      const res = await customFetch(
-        "/api/karat/sessions",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            domain: report.domain,
-            level: report.level,
-            template_type: report.template_type || "coding_1",
-            interview_language: targetLanguage ?? report.interview_language ?? "en",
-            mode: report.mode,
-            coding_style: "random",
-            language: report.language,
-            redo_from_session_uid: report.session_uid,
-          }),
-        },
-        true
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "发起 Redo 失败");
-        return;
-      }
-      router.push(`/karat/session/${data.session_uid}`);
-    } catch {
-      toast.error("发起 Redo 异常");
-    } finally {
-      setRedoing(false);
-    }
+    createSession({
+      domain: report.domain,
+      level: report.level,
+      template_type: report.template_type || "coding_1",
+      interview_language: targetLanguage ?? report.interview_language ?? "en",
+      mode: report.mode,
+      coding_style: "random",
+      language: report.language,
+      redo_from_session_uid: report.session_uid,
+    });
   };
 
   const handleRegenerateDebrief = async () => {
@@ -522,7 +502,7 @@ export default function KaratReportPage() {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Header */}
       <nav className="sticky top-0 z-40 backdrop-blur-md bg-white/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/karat"
@@ -541,7 +521,7 @@ export default function KaratReportPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Share Read-Only Link Button */}
             <button
               type="button"
@@ -616,8 +596,8 @@ export default function KaratReportPage() {
             {report.interview_language === "zh" && (
               <button
                 onClick={() => handleRedo("en")}
-                disabled={redoing}
-                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition"
+                disabled={redoing || exhausted}
+                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
                 切全英文 Redo
@@ -625,8 +605,8 @@ export default function KaratReportPage() {
             )}
             <button
               onClick={() => handleRedo()}
-              disabled={redoing}
-              className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition"
+              disabled={redoing || exhausted}
+              className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               {redoing ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -644,6 +624,7 @@ export default function KaratReportPage() {
       </nav>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <KaratSessionQuotaNotice quota={quota} />
         {/* Inline Active Share Link Management Bar */}
         {shareOpen && report.is_shared && report.share_token && (
           <section className="rounded-2xl border border-emerald-500/35 bg-emerald-500/5 px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-sm">

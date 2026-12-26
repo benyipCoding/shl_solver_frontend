@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import {
   ArrowLeft,
@@ -32,6 +31,8 @@ import UserHeaderActions from "@/components/common/UserHeaderActions";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
 import { useFetch } from "@/context/FetchContext";
 import { useVoiceRecorder } from "@/components/karat/hooks/useVoiceRecorder";
+import { useKaratSessionCreation } from "@/components/karat/hooks/useKaratSessionCreation";
+import KaratSessionQuotaNotice from "@/components/karat/KaratSessionQuotaNotice";
 import { InfoTooltip, KaratTooltip } from "@/components/karat/KaratTooltip";
 import {
   KaratAccent,
@@ -102,13 +103,12 @@ function LobbyMicBars({ level, active }: { level: number; active: boolean }) {
 }
 
 export default function KaratLobbyPage() {
-  const router = useRouter();
   const { customFetch } = useFetch();
+  const { quota, updateQuota, creating, exhausted, createSession } = useKaratSessionCreation();
 
   const [options, setOptions] = useState<KaratOptionsResponse | null>(null);
   const [history, setHistory] = useState<KaratHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
   const [generatingSet, setGeneratingSet] = useState(false);
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
 
@@ -143,12 +143,13 @@ export default function KaratLobbyPage() {
     setLoading(true);
     try {
       const [optRes, histRes] = await Promise.all([
-        customFetch("/api/karat/options", {}, true),
+        customFetch("/api/karat/options", { cache: "no-store" }, true),
         customFetch("/api/karat/history", {}, true),
       ]);
       const optData: KaratOptionsResponse | null = optRes.ok ? await optRes.json() : null;
       if (optData) {
         setOptions(optData);
+        updateQuota(optData.daily_session_quota);
         const enabledKeys = new Set(
           (optData.models || []).filter((m) => !m.disabled).map((m) => m.key)
         );
@@ -172,7 +173,7 @@ export default function KaratLobbyPage() {
     } finally {
       setLoading(false);
     }
-  }, [customFetch]);
+  }, [customFetch, updateQuota]);
 
   useEffect(() => {
     loadLobbyData();
@@ -219,7 +220,7 @@ export default function KaratLobbyPage() {
   const handleDeleteHistoryItem = async (item: KaratHistoryItem) => {
     if (deletingUid) return;
     const confirmed = window.confirm(
-      `确定删除「${item.question_title}」这条模拟考记录吗？\n\n删除后将从你的记录列表移除，且「自动匹配未刷套题」可再次抽中这套题。`
+      `确定删除「${item.question_title}」这条模拟考记录吗？\n\n删除后「自动匹配未刷套题」可再次抽中这套题。删除记录不会返还开考次数。`
     );
     if (!confirmed) return;
 
@@ -246,44 +247,23 @@ export default function KaratLobbyPage() {
     }
   };
 
-  const handleCreateAndEnter = async (redoFromUid?: string) => {
-    setCreating(true);
+  const handleCreateAndEnter = (redoFromUid?: string) => {
     micTester.cancelRecording();
-    try {
-      const res = await customFetch(
-        "/api/karat/sessions",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            domain,
-            level,
-            template_type: BETA_TEMPLATE,
-            interview_language: interviewLanguage,
-            mode,
-            coding_style: codingStyle,
-            accent,
-            speech_rate: speechRate,
-            language,
-            interviewer_model_key: interviewerModel || undefined,
-            evaluator_model_key: evaluatorModel || undefined,
-            question_set_id: redoFromUid ? undefined : selectedQuestionSet?.id,
-            redo_from_session_uid: redoFromUid || undefined,
-          }),
-        },
-        true
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "创建考场失败");
-        return;
-      }
-      router.push(`/karat/session/${data.session_uid}`);
-    } catch {
-      toast.error("创建 Karat 考场异常");
-    } finally {
-      setCreating(false);
-    }
+    createSession({
+      domain,
+      level,
+      template_type: BETA_TEMPLATE,
+      interview_language: interviewLanguage,
+      mode,
+      coding_style: codingStyle,
+      accent,
+      speech_rate: speechRate,
+      language,
+      interviewer_model_key: interviewerModel || undefined,
+      evaluator_model_key: evaluatorModel || undefined,
+      question_set_id: redoFromUid ? undefined : selectedQuestionSet?.id,
+      redo_from_session_uid: redoFromUid,
+    });
   };
 
   const handleGenerateFreshQuestionSet = async () => {
@@ -352,6 +332,7 @@ export default function KaratLobbyPage() {
         );
         if (signal.aborted) return;
         setOptions(refreshed);
+        updateQuota(refreshed.daily_session_quota);
         if (!generated) {
           toast("新题已生成，请稍后刷新题库查看");
           return;
@@ -482,6 +463,7 @@ export default function KaratLobbyPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-stretch">
             {/* LEFT (8 cols): Clean Minimalist Bento Cards + Equal-Width Launch Card */}
             <div className="lg:col-span-8 flex flex-col gap-3.5">
+              <KaratSessionQuotaNotice quota={quota} />
               {/* CARD 1: 6 Engineering Tracks (Single-Row Crisp Cards + Hover Tooltips) */}
               <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -1090,15 +1072,17 @@ export default function KaratLobbyPage() {
                   {/* Right: Primary Start Exam CTA */}
                   <button
                     onClick={() => handleCreateAndEnter()}
-                    disabled={creating || loading}
-                    className="px-7 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition shrink-0 ml-auto"
+                    disabled={creating || loading || exhausted}
+                    className="px-7 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-50 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition shrink-0 ml-auto"
                   >
                     {creating ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <ArrowRight className="w-4 h-4" />
                     )}
-                    {interviewLanguage === "zh"
+                    {exhausted
+                      ? "今日开考次数已用完"
+                      : interviewLanguage === "zh"
                       ? "开始全中文模拟"
                       : "开始全英文模拟"}
                   </button>
@@ -1275,7 +1259,9 @@ export default function KaratLobbyPage() {
                                         onClick={() =>
                                           handleCreateAndEnter(item.session_uid)
                                         }
-                                        className="px-2.5 py-1 rounded-md bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-300 font-medium flex items-center gap-1"
+                                        disabled={creating || exhausted}
+                                        title={exhausted ? "今日开考次数已用完" : "重考会用掉一次开考机会"}
+                                        className="px-2.5 py-1 rounded-md bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-300 font-medium flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50"
                                       >
                                         <RefreshCw className="w-3.5 h-3.5" />
                                         Redo

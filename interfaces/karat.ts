@@ -47,7 +47,16 @@ export interface KaratQuestionSetSummary {
   supported_languages: KaratLanguage[];
 }
 
+export interface KaratDailySessionQuota {
+  limit: number;
+  used: number;
+  remaining: number;
+  resets_at: string;
+  timezone: string;
+}
+
 export interface KaratOptionsResponse {
+  daily_session_quota?: KaratDailySessionQuota;
   domains: KaratDomainOption[];
   interview_languages?: {
     key: KaratInterviewLanguage;
@@ -113,6 +122,22 @@ export interface TranscriptTurnItem {
   ai_assisted?: boolean;
   ai_assist_quality?: string | null;
   created_at?: string;
+}
+
+export interface KaratCreateSessionRequest {
+  domain: KaratDomain;
+  level: KaratLevel;
+  template_type: KaratTemplateType;
+  interview_language: KaratInterviewLanguage;
+  mode: KaratMode;
+  coding_style: KaratCodingStylePreference;
+  language: KaratLanguage;
+  accent?: KaratAccent;
+  speech_rate?: KaratSpeechRate;
+  interviewer_model_key?: string;
+  evaluator_model_key?: string;
+  question_set_id?: number;
+  redo_from_session_uid?: string;
 }
 
 export interface KaratSessionDetail {
