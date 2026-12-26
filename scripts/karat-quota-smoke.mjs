@@ -20,7 +20,13 @@ const report = {
 };
 let quota = {
   limit: 5, used: 4, remaining: 1, timezone: "Asia/Shanghai", resets_at: "2027-01-02T00:00:00+08:00",
+  latest_request: null, notification: null,
 };
+const resetPath = "/api/karat/session-quota/reset-requests";
+const accepted = "你的开考额度重置申请已通过。";
+const rejected = "你的开考额度重置申请未通过。";
+let requests = 0;
+const acknowledged = [];
 const options = {
   domains: [{ key: "backend", label: "后端工程", default_language: "python", languages: ["python"] }],
   levels: [{ key: "mid", label: "Mid" }],
@@ -44,6 +50,21 @@ try {
     const reply = (json, status = 200) => route.fulfill({ json, status });
     if (pathname === "/api/karat/options") return reply({ ...options, daily_session_quota: quota });
     if (pathname === "/api/karat/session-quota") return reply(quota);
+    if (pathname === resetPath && request.method() === "POST") {
+      quota = {
+        ...quota,
+        latest_request: {
+          id: ++requests, status: "pending", created_at: "2027-01-01T23:58:05+08:00", reviewed_at: null,
+        },
+      };
+      return reply(quota);
+    }
+    if (pathname.startsWith(resetPath + "/") && pathname.endsWith("/read") && request.method() === "POST") {
+      const id = Number(pathname.split("/").at(-2));
+      acknowledged.push(id);
+      if (quota.notification?.id === id) quota = { ...quota, notification: null };
+      return reply({ id });
+    }
     if (pathname === "/api/karat/history") return reply(history);
     if (pathname === "/api/karat/sessions/old/report") return reply(report);
     if (pathname === "/api/karat/sessions") {
@@ -60,8 +81,11 @@ try {
   await page.clock.install({ time: new Date("2027-01-01T23:58:00+08:00") });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const empty = page.getByText("今天的 5 次开考机会已用完", { exact: true });
+  const apply = button("申请重置");
+  const pending = page.getByText(/重置申请已提交，等待管理员审核/);
   await page.goto(new URL("/karat", base).href);
   await page.getByText("今日剩余 1 / 5 次开考机会").waitFor();
+  assert.equal(await apply.count(), 0);
   assert.ok(await button("开始全中文模拟").isEnabled());
   assert.ok(await button("Redo").isEnabled());
   // Another tab used the last slot. The UI must honor the authoritative rejection.
@@ -76,11 +100,54 @@ try {
   await page.getByText(/每天北京时间 00:00 重置/).waitFor();
   assert.ok(await empty.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth));
 
+  assert.ok(await apply.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth));
+  await apply.click();
+  await pending.waitFor();
+  assert.equal(await apply.count(), 0);
+  await page.reload();
+  await pending.waitFor();
+  assert.equal(requests, 1);
+  assert.ok(await button("Redo").isDisabled());
+  // Approval must restore all attempts in the same browser on the same calendar day.
+  quota = {
+    ...quota, used: 0, remaining: 5,
+    latest_request: { ...quota.latest_request, status: "approved", reviewed_at: "2027-01-01T23:58:30+08:00" },
+    notification: { id: 1, status: "approved", message: accepted },
+  };
+  const readApproval = page.waitForRequest((r) => r.url().endsWith(resetPath + "/1/read"));
+  await page.clock.fastForward(31000);
+  await readApproval;
+  await page.getByText(accepted).waitFor();
+  await page.getByText("今日剩余 5 / 5 次开考机会").waitFor();
+  assert.equal(await apply.count(), 0);
+  assert.ok(await button("Redo").isEnabled());
+  assert.ok(await button("开始全中文模拟").isEnabled());
+  quota = { ...quota, used: 5, remaining: 0 };
+  await page.reload();
+  await apply.click();
+  await pending.waitFor();
+  assert.equal(requests, 2);
+  // A rejection is shown once on the next visit, then acknowledged even when quota stays at zero.
+  quota = {
+    ...quota,
+    latest_request: { ...quota.latest_request, status: "rejected", reviewed_at: "2027-01-01T23:59:00+08:00" },
+    notification: { id: 2, status: "rejected", message: rejected },
+  };
+  const readRejection = page.waitForRequest((r) => r.url().endsWith(resetPath + "/2/read"));
+  await page.reload();
+  await readRejection;
+  await page.getByText(rejected).waitFor();
+  assert.ok(await apply.isEnabled());
+  assert.ok(await button("Redo").isDisabled());
   await page.reload();
   await empty.waitFor();
-  assert.ok(await button("Redo").isDisabled());
+  assert.equal(await page.getByText(rejected).count(), 0);
+  assert.deepEqual(acknowledged, [1, 2]);
+  await apply.click();
+  await pending.waitFor();
+  assert.equal(requests, 3);
   const midnight = "2027-01-03T00:00:00+08:00";
-  quota = { ...quota, used: 0, remaining: 5, resets_at: midnight };
+  quota = { ...quota, used: 0, remaining: 5, resets_at: midnight, latest_request: null };
   await page.clock.fastForward(125000);
   await page.getByText("今日剩余 5 / 5 次开考机会").waitFor();
   assert.ok(await button("开始全中文模拟").isEnabled());
@@ -90,6 +157,7 @@ try {
   await page.getByRole("link", { name: "深度复盘" }).click();
   await page.waitForURL("**/karat/report/old");
   await empty.waitFor();
+  assert.ok(await apply.isEnabled());
   for (const name of ["切全英文 Redo", "复盘后再考一次"]) {
     const redo = button(name);
     assert.ok(await redo.isDisabled());
@@ -105,7 +173,7 @@ try {
   assert.equal(creates[1].interview_language, "en");
   assert.equal(creates[1].redo_from_session_uid, "old");
   assert.deepEqual(errors, []);
-  console.log("Karat daily quota, 429, resume, lobby and report Redo, and Shanghai midnight reset passed");
+  console.log("Karat quota, 429, resume, Redo, reset requests, decisions and Shanghai midnight passed");
 } finally {
   await browser.close();
 }

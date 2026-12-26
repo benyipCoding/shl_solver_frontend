@@ -32,6 +32,7 @@ import PageHeading from "@/components/cms/PageHeading";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
 import KaratBankMaintenance from "@/components/cms/KaratBankMaintenance";
+import KaratQuotaRequests from "@/components/cms/KaratQuotaRequests";
 import KaratTable, { KaratCardField, KaratFilters, useKaratCards } from "@/components/cms/KaratTable";
 import "./karat.css";
 import TableHeaderCell, {
@@ -117,6 +118,7 @@ export default function KaratAdminCmsPage() {
     "overview"
   );
   const [days, setDays] = useState<number | "all">(30);
+  const [quotaRefresh, setQuotaRefresh] = useState(0);
 
   // Overview state
   const [overview, setOverview] = useState<KaratAdminOverview | null>(null);
@@ -632,6 +634,7 @@ export default function KaratAdminCmsPage() {
   };
 
   const handleRefreshAll = () => {
+    setQuotaRefresh((version) => version + 1);
     void loadOverview();
     if (mainTab === "sessions") void loadSessions();
     if (mainTab === "bank") void loadQuestionBank();
@@ -726,6 +729,7 @@ export default function KaratAdminCmsPage() {
             <span className="md:hidden">{t.short}</span>
           </button>
         ))}
+        <KaratQuotaRequests refreshKey={quotaRefresh} />
       </div>
 
       {/* ===================================================================== */}

@@ -104,7 +104,7 @@ function LobbyMicBars({ level, active }: { level: number; active: boolean }) {
 
 export default function KaratLobbyPage() {
   const { customFetch } = useFetch();
-  const { quota, updateQuota, creating, exhausted, createSession } = useKaratSessionCreation();
+  const { quotaNotice, updateQuota, creating, exhausted, createSession } = useKaratSessionCreation();
 
   const [options, setOptions] = useState<KaratOptionsResponse | null>(null);
   const [history, setHistory] = useState<KaratHistoryItem[]>([]);
@@ -463,7 +463,7 @@ export default function KaratLobbyPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-stretch">
             {/* LEFT (8 cols): Clean Minimalist Bento Cards + Equal-Width Launch Card */}
             <div className="lg:col-span-8 flex flex-col gap-3.5">
-              <KaratSessionQuotaNotice quota={quota} />
+              <KaratSessionQuotaNotice {...quotaNotice} />
               {/* CARD 1: 6 Engineering Tracks (Single-Row Crisp Cards + Hover Tooltips) */}
               <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 xl:px-5 shadow-sm space-y-3">
                 <div className="flex items-center justify-between gap-2">

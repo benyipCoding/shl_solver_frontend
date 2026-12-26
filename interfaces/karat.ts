@@ -53,6 +53,17 @@ export interface KaratDailySessionQuota {
   remaining: number;
   resets_at: string;
   timezone: string;
+  latest_request?: {
+    id: number;
+    status: "pending" | "approved" | "rejected";
+    created_at: string;
+    reviewed_at: string | null;
+  } | null;
+  notification?: {
+    id: number;
+    status: "approved" | "rejected";
+    message: string;
+  } | null;
 }
 
 export interface KaratOptionsResponse {

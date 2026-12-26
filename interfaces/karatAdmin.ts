@@ -1,5 +1,26 @@
 import { PaginationMeta } from "@/interfaces/cms";
 
+export interface KaratQuotaResetRequest {
+  id: number;
+  user_id: number;
+  username: string;
+  email: string;
+  quota_date: string;
+  sessions_today: number;
+  status: "pending" | "approved" | "rejected" | "expired";
+  created_at: string;
+  reviewed_at: string | null;
+  reviewer_username: string | null;
+}
+
+export interface KaratQuotaResetList {
+  items: KaratQuotaResetRequest[];
+  pending_count: number;
+  total: number;
+  page: number;
+  page_size: number;
+}
+
 export interface KaratFunnelStep {
   key: string;
   label: string;

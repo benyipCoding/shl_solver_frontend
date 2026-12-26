@@ -152,7 +152,7 @@ function formatDuration(sec: number): string {
 export default function KaratReportPage() {
   const params = useParams<{ uid: string }>();
   const { customFetch } = useFetch();
-  const { quota, creating: redoing, exhausted, createSession } = useKaratSessionCreation({ loadQuota: true });
+  const { quotaNotice, creating: redoing, exhausted, createSession } = useKaratSessionCreation({ loadQuota: true });
 
   const [report, setReport] = useState<KaratEvaluationReport | null>(null);
   const [coachMessages, setCoachMessages] = useState<DebriefCoachMessage[]>([]);
@@ -624,7 +624,7 @@ export default function KaratReportPage() {
       </nav>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        <KaratSessionQuotaNotice quota={quota} />
+        <KaratSessionQuotaNotice {...quotaNotice} />
         {/* Inline Active Share Link Management Bar */}
         {shareOpen && report.is_shared && report.share_token && (
           <section className="rounded-2xl border border-emerald-500/35 bg-emerald-500/5 px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-sm">

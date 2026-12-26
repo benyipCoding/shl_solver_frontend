@@ -54,6 +54,12 @@ const maintenance = {
   default_model: "model-a", task: null,
 };
 const submissions = [];
+const decisions = [];
+const requests = Array.from({ length: 3 }, (_, index) => ({
+  id: 100 + index, user_id: 200 + index, username: "申请人" + index, email,
+  quota_date: "2026-12-01", sessions_today: 5 * (index + 1), status: "pending",
+  created_at: "2026-12-01T15:05:00Z", reviewed_at: null, reviewer_username: null,
+}));
 const inspection = ["needs_repair", "healthy", "needs_repair"].map((state, index) => ({
   id: index + 1, state, domain: ["data", "frontend", "backend"][index],
   title: ["Survey ETL", "Async Queue", "Order reconciliation"][index],
@@ -68,6 +74,29 @@ async function mockApi(route) {
   const reply = (data) => route.fulfill({ json: { code: 200, data } });
   if (pathname.endsWith("/user/me")) return reply(admin);
   if (pathname.endsWith("/karat/overview")) return reply(overview);
+  if (pathname.endsWith("/karat/quota-reset-requests")) {
+    const status = searchParams.get("status");
+    const page = Number(searchParams.get("page"));
+    const page_size = Number(searchParams.get("page_size"));
+    const filtered = requests.filter((item) => status === "all" || item.status === status);
+    return reply({
+      page, page_size, total: filtered.length, items: filtered.slice((page - 1) * page_size, page * page_size),
+      pending_count: requests.filter((item) => item.status === "pending").length,
+    });
+  }
+  if (pathname.includes("/karat/quota-reset-requests/") && request.method() === "PATCH") {
+    const item = requests.find((entry) => entry.id === Number(pathname.split("/").pop()));
+    const body = request.postDataJSON();
+    decisions.push({ id: item.id, ...body });
+    if (item.id === 102) {
+      item.status = "expired";
+      return route.fulfill({ json: { code: 409, message: "申请已经过期" } });
+    }
+    Object.assign(item, {
+      status: body.decision, reviewed_at: "2026-12-01T15:06:00Z", reviewer_username: admin.username,
+    });
+    return reply({ id: item.id, status: item.status });
+  }
   if (pathname.endsWith("/karat/sessions")) {
     const page = Number(searchParams.get("page"));
     return reply({
@@ -110,6 +139,44 @@ async function mockApi(route) {
     return reply(item);
   }
   return reply({});
+}
+
+async function checkQuotaInbox(page, shot) {
+  const open = page.getByRole("button", { name: /额度重置申请.*3.*待处理/ });
+  await open.click();
+  const inbox = page.getByRole("dialog", { name: "开考额度重置申请" });
+  const button = (name) => inbox.getByRole("button", { name, exact: true }).first();
+  await inbox.getByText("申请人0").waitFor();
+  await inbox.getByText("申请时当天已开考 10 场").waitFor();
+  assert.ok(await inbox.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await button("同意重置").click();
+  await shot("quota-inbox");
+  await button("取消").click();
+  assert.equal(decisions.length, 0);
+  await button("同意重置").click();
+  await button("确认重置").click();
+  await inbox.getByText("待处理 2 条").waitFor();
+  await button("拒绝").click();
+  await button("确认拒绝").click();
+  await inbox.getByText("待处理 1 条").waitFor();
+  await button("同意重置").click();
+  await button("确认重置").click();
+  await inbox.getByText("申请已经过期").waitFor();
+  await inbox.getByText("暂无待处理申请").waitFor();
+  await button("查看全部记录").click();
+  const rows = inbox.getByRole("listitem");
+  for (const decision of ["已同意", "已拒绝", "已过期"]) {
+    await rows.getByText(decision, { exact: true }).waitFor();
+  }
+  assert.equal(await rows.getByRole("button").count(), 0);
+  await inbox.getByLabel("申请状态").selectOption("rejected");
+  await rows.getByText("申请人1").waitFor();
+  assert.equal(await rows.count(), 1);
+  await button("关闭申请列表").click();
+  await inbox.waitFor({ state: "hidden" });
+  assert.deepEqual(decisions, [
+    { id: 100, decision: "approved" }, { id: 101, decision: "rejected" }, { id: 102, decision: "approved" },
+  ]);
 }
 
 async function checkCards(list, expected) {
@@ -221,6 +288,7 @@ async function main() {
 
     await page.goto(url.href);
     await main.locator('[data-table="domains"]').waitFor();
+    await checkQuotaInbox(page, shot);
     if (device) {
       await checkPhone({ page, main, button, resize, shot, device, engine });
       assert.deepEqual(errors, []);
@@ -239,7 +307,7 @@ async function main() {
     await sessionsTable.waitFor();
     await button("筛选").tap();
     assert.equal(await main.getByLabel("岗位方向", { exact: true }).inputValue(), "data");
-    await button("重置").tap();
+    await main.getByRole("button", { name: "重置", exact: true }).tap();
     await button("收起").tap();
     await resize(1440, 900);
     await shot("desktop-sessions");
@@ -375,7 +443,7 @@ async function main() {
     assert.equal(await panel.getByLabel("选择题组 #1").count(), 0);
     await resize(320);
     assert.deepEqual(errors, []);
-    console.log("Karat CMS layout, scrolling, mobile actions, replay and bank maintenance passed");
+    console.log("Karat CMS quota decisions, layout, scrolling, mobile actions, replay and bank maintenance passed");
   } finally {
     await browser.close();
   }

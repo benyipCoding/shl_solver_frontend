@@ -7,23 +7,35 @@ import toast from "react-hot-toast";
 import { useFetch } from "@/context/FetchContext";
 import type { KaratCreateSessionRequest, KaratDailySessionQuota } from "@/interfaces/karat";
 
+const resetPath = "/api/karat/session-quota/reset-requests";
+
+// Ordering by day and review protects against late options/refresh responses.
+// Only approval can restore attempts within the same day.
+function mergeQuota(current: KaratDailySessionQuota | undefined, next: KaratDailySessionQuota) {
+  if (!current) return next;
+  const dayChange = Date.parse(next.resets_at) - Date.parse(current.resets_at);
+  if (dayChange !== 0) return dayChange > 0 ? next : current;
+  const prior = current.latest_request;
+  const incoming = next.latest_request;
+  const requestChange = (incoming?.id ?? 0) - (prior?.id ?? 0);
+  if (requestChange !== 0) return requestChange > 0 ? next : current;
+  if (prior?.status !== incoming?.status) return prior?.status === "pending" ? next : current;
+  return next.remaining <= current.remaining ? next : current;
+}
+
 export function useKaratSessionCreation({ loadQuota = false } = {}) {
   const router = useRouter();
   const { customFetch } = useFetch();
   const [quota, setQuota] = useState<KaratDailySessionQuota>();
   const [creating, startTransition] = useTransition();
+  const [requesting, setRequesting] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const notified = useRef<number | null>(null);
   const exhausted = quota?.remaining === 0;
+  const pending = quota?.latest_request?.status === "pending";
 
-  // A late response from the lobby or a background refresh must not undo a newer limit.
   const updateQuota = useCallback((next?: KaratDailySessionQuota) => {
-    if (!next) return;
-    setQuota((previous) => {
-      if (!previous) return next;
-      if (Date.parse(previous.resets_at) > Date.parse(next.resets_at)) return previous;
-      if (previous.resets_at === next.resets_at && previous.remaining < next.remaining) return previous;
-      return next;
-    });
+    if (next) setQuota((previous) => mergeQuota(previous, next));
   }, []);
 
   const refreshQuota = useCallback(async () => {
@@ -65,12 +77,52 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
   }, [loadQuota, refreshQuota]);
 
   useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshQuota();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [pending, refreshQuota]);
+
+  const notification = quota?.notification;
+  useEffect(() => {
+    if (!notification || document.visibilityState !== "visible" || notified.current === notification.id) return;
+    notified.current = notification.id;
+    const announce = notification.status === "approved" ? toast.success : toast;
+    announce(notification.message, { id: `karat-reset-${notification.id}`, duration: 6000 });
+    // A failed acknowledgement leaves the decision unread for the next visit.
+    void customFetch(`${resetPath}/${notification.id}/read`, {
+      method: "POST", keepalive: true,
+    }).catch(() => {});
+  }, [customFetch, notification]);
+
+  useEffect(() => {
     if (!quota) return;
     const delay = Date.parse(quota.resets_at) - Date.now();
     if (!Number.isFinite(delay)) return;
     const timer = window.setTimeout(refreshQuota, delay < 0 ? 60000 : delay + 250);
     return () => window.clearTimeout(timer);
   }, [quota, refreshQuota]);
+
+  const requestReset = async () => {
+    if (requesting || !exhausted || pending) return;
+    setRequesting(true);
+    try {
+      const response = await customFetch(resetPath, { method: "POST" }, true);
+      const data = await response.json();
+      if (!response.ok) {
+        toast.error(data.error || "申请未提交，请稍后重试");
+        await refreshQuota();
+        return;
+      }
+      updateQuota(data);
+    } catch {
+      toast.error("暂时无法确认申请结果，正在刷新额度");
+      await refreshQuota();
+    } finally {
+      setRequesting(false);
+    }
+  };
 
   const createSession = (payload: KaratCreateSessionRequest) => {
     if (creating || exhausted) return;
@@ -97,5 +149,8 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
     });
   };
 
-  return { quota, updateQuota, creating, exhausted, createSession };
+  return {
+    quotaNotice: { quota, requesting, requestReset },
+    updateQuota, creating, exhausted, createSession,
+  };
 }
