@@ -74,6 +74,7 @@ import { AUTOMATIC_PEN_FAILURE_REASON, AUTOMATIC_PEN_SHORT_EXIT_REASON, automati
 // import { PenMomentumPanel } from "@/components/market-master/PenMomentumPanel";
 import { useAutomaticSegments } from "@/hooks/useAutomaticSegments";
 import { useSupportResistanceZones } from "@/hooks/useSupportResistanceZones";
+import { useFairValueGaps } from "@/hooks/useFairValueGaps";
 import { SupportResistancePanel } from "./SupportResistancePanel";
 import type { SupportResistanceHistoryPage } from "./support-resistance-auto";
 import {
@@ -523,6 +524,24 @@ export function MarketMasterPage() {
     supportResistanceHistory,
     retrySupportResistanceHistory,
   } = useSupportResistanceZones({ seriesRef, loadHistoryBeforeRef: loadSupportResistanceHistoryRef });
+  const getFairValueGapSource = useCallback(() => ({
+    candles: fullDataRef.current,
+    revealedCount: isBacktestModeRef.current ? currentIndexRef.current : fullDataRef.current.length,
+    window: chartWindowRef.current,
+    suppressed: Boolean(
+      automaticRunRef.current?.suppress ||
+      isDataLoadingRef.current ||
+      chartViewportSyncRef.current
+    ),
+  }), []);
+  const {
+    isFairValueGapsEnabled,
+    fairValueGapCount,
+    toggleFairValueGaps,
+    updateFairValueGaps,
+    clearFairValueGaps,
+    resetFairValueGaps,
+  } = useFairValueGaps({ chartRef, seriesRef, source: getFairValueGapSource });
   const getRevealedCandleSource = useCallback(() => ({ candles: fullDataRef.current, count: currentIndexRef.current }), []);
   const {
     automaticPenCount,
@@ -982,12 +1001,18 @@ export function MarketMasterPage() {
 
   useEffect(() => {
     resetSupportResistance();
-  }, [symbol, timeframe, isBacktestMode, isReplayMode, marketDataEpoch, resetSupportResistance]);
+    resetFairValueGaps();
+  }, [symbol, timeframe, isBacktestMode, isReplayMode, marketDataEpoch, resetSupportResistance, resetFairValueGaps]);
 
   const handleToggleSupportResistance = useCallback(() => {
     if (!isSupportResistanceEnabled && (isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
     toggleSupportResistance(fullDataRef.current, currentIndexRef.current, loadedOffsetRef.current > 0);
   }, [isSupportResistanceEnabled, isDataLoading, isHistoryLoading, dataError, toggleSupportResistance]);
+
+  const handleToggleFairValueGaps = useCallback(() => {
+    if (!isFairValueGapsEnabled && (isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
+    toggleFairValueGaps();
+  }, [isFairValueGapsEnabled, isDataLoading, isHistoryLoading, dataError, toggleFairValueGaps]);
 
   useEffect(() => {
     const minMove = 1 / Math.pow(10, priceDecimals);
@@ -1910,9 +1935,12 @@ export function MarketMasterPage() {
         if (shouldFocusLatest || prependedCount > 0) {
           focusLatestCandles(candleData);
         }
-      } finally { chartViewportSyncRef.current = false; }
+      } finally {
+        chartViewportSyncRef.current = false;
+        updateFairValueGaps();
+      }
     },
-    [focusLatestCandles, recomputeIndicators, syncTradeMarkers, updateLiquidityOverlay]
+    [focusLatestCandles, recomputeIndicators, syncTradeMarkers, updateFairValueGaps, updateLiquidityOverlay]
   );
 
   shiftChartWindowRef.current = (range) => {
@@ -4088,6 +4116,7 @@ export function MarketMasterPage() {
       resetAutomaticPensState();
       resetAutomaticSegmentsState();
       clearSupportResistance();
+      clearFairValueGaps();
       series.detachPrimitive(tradeConnection);
       if (liquidityPrimitiveRef.current) series.detachPrimitive(liquidityPrimitiveRef.current);
       liquidityPrimitiveRef.current = null;
@@ -4113,6 +4142,7 @@ export function MarketMasterPage() {
     resetAutomaticPensState,
     resetAutomaticSegmentsState,
     clearSupportResistance,
+    clearFairValueGaps,
     stopAutomaticTrading,
     setSelectedIndicator,
     setSelectedShape,
@@ -4172,7 +4202,8 @@ export function MarketMasterPage() {
     if (loadedMarketRef.current.symbol !== symbol || loadedMarketRef.current.timeframe !== timeframe) return;
     if (isBacktestMode && !wasBacktestModeRef.current) return;
     updateSupportResistance(fullDataRef.current, currentIndexRef.current, loadedOffsetRef.current > 0);
-  }, [isMounted, currentIndex, isDataLoading, isHistoryLoading, dataError, isBacktestMode, symbol, timeframe, marketDataEpoch, updateSupportResistance]);
+    updateFairValueGaps();
+  }, [isMounted, currentIndex, isDataLoading, isHistoryLoading, dataError, isBacktestMode, symbol, timeframe, marketDataEpoch, updateSupportResistance, updateFairValueGaps]);
 
   // 分笔动能暂时停用，同时停止行情订阅、计算和图表高亮。
   // const {
@@ -4664,6 +4695,7 @@ export function MarketMasterPage() {
     // the new position must not hit SL/TP using prices from before its entry.
     currentIndexRef.current = currentIndex + 1;
     updateLiquidityOverlay(fullDataRef.current, currentIndexRef.current);
+    updateFairValueGaps();
     updateAutomaticPensAfterCandle(nextCandle, !automaticRunRef.current?.suppress);
     if (!automaticRunRef.current?.suppress) updateAutomaticSegmentsAfterCandle();
     if (canPersistBacktestTrades()) {
@@ -4718,6 +4750,7 @@ export function MarketMasterPage() {
     indConfig,
     updateAutomaticPensAfterCandle,
     updateAutomaticSegmentsAfterCandle,
+    updateFairValueGaps,
   ]);
 
   const handleRunAutomaticTrading = useCallback(async (limit: number) => {
@@ -5795,6 +5828,7 @@ export function MarketMasterPage() {
       resetBacktestAccount(sample.start.initial_balance);
       disableAutomaticDrawings();
       resetSupportResistance();
+      resetFairValueGaps();
       stateRef.current.lastHoveredTime = null;
       currentIndexRef.current = startIndex + 1;
       setCurrentIndex(startIndex + 1);
@@ -5815,7 +5849,7 @@ export function MarketMasterPage() {
       setIsRestartingBacktest(false);
     }
   }, [isAutomaticTradingEnabled, forceCloseAllOpenTrades, requestBacktestCompletion, resetBacktestAccount, disableAutomaticDrawings,
-    resetSupportResistance, syncDisplayedData, toggleAutomaticTrading]);
+    resetSupportResistance, resetFairValueGaps, syncDisplayedData, toggleAutomaticTrading]);
 
   const restoreReplayDetail = useCallback((detail) => {
     // A history request can finish after the user has switched to realtime.
@@ -6150,6 +6184,7 @@ export function MarketMasterPage() {
         updateAutomaticSegmentsAfterCandle();
       }
       updateSupportResistance(fullDataRef.current, currentIndexRef.current, loadedOffsetRef.current > 0);
+      updateFairValueGaps();
       setRealtimeRevision((revision) => revision + 1);
     },
   });
@@ -6512,6 +6547,9 @@ export function MarketMasterPage() {
         supportResistanceCount={supportResistanceSnapshot?.zones.length ?? 0}
         isSupportResistanceBusy={isSupportResistanceBusy || supportResistanceHistory.loading}
         supportResistanceError={supportResistanceHistory.error}
+        onToggleFairValueGaps={handleToggleFairValueGaps}
+        isFairValueGapsEnabled={isFairValueGapsEnabled}
+        fairValueGapCount={fairValueGapCount}
         clearLines={clearManualLines}
         isBacktestMode={isBacktestMode}
         setIsBacktestMode={(enabled: boolean) => {

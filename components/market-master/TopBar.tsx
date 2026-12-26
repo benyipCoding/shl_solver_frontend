@@ -37,6 +37,7 @@ import {
   Bot,
   CalendarDays,
   DatabaseZap,
+  SquareSplitVertical,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ChartLocatePopover } from "@/components/market-master/ChartLocatePopover";
@@ -89,6 +90,9 @@ export const TopBar = ({
   supportResistanceCount = 0,
   isSupportResistanceBusy = false,
   supportResistanceError = null,
+  onToggleFairValueGaps,
+  isFairValueGapsEnabled = false,
+  fairValueGapCount = 0,
   clearLines,
   isBacktestMode,
   setIsBacktestMode,
@@ -669,6 +673,24 @@ export const TopBar = ({
             >
               {supportResistanceError ? <TriangleAlert size={18} className="text-amber-300" /> : isSupportResistanceBusy ? <Loader2 size={18} className="animate-spin" /> : <Scan size={18} />}
               <span>支撑/阻力{supportResistanceCount ? ` ${supportResistanceCount}` : ""}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleFairValueGaps}
+              disabled={!isFairValueGapsEnabled && (isDataLoading || isHistoryLoading || Boolean(dataError) || totalCandles === 0)}
+              aria-label="FVG 缺口"
+              aria-pressed={isFairValueGapsEnabled}
+              className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                isFairValueGapsEnabled
+                  ? "bg-teal-500/20 text-teal-200"
+                  : "text-teal-300 hover:bg-gray-700"
+              }`}
+              title={isFairValueGapsEnabled
+                ? "点击关闭并移除所有 FVG 区间；激活期间随可视范围自动更新，清空画线不影响这些区间"
+                : "点击在可视范围 K 线内自动识别并绘制 FVG（公平价值缺口）及 CE 中轴虚线"}
+            >
+              <SquareSplitVertical size={18} />
+              <span>FVG{fairValueGapCount ? ` ${fairValueGapCount}` : ""}</span>
             </button>
             {canUseAutomaticDraw ? (
               <>

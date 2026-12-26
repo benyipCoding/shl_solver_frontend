@@ -1,0 +1,354 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+
+function loadModule(relativePath, dependencies = {}) {
+  const target = { exports: {} };
+  const source = fs.readFileSync(new URL(relativePath, import.meta.url), "utf8");
+  vm.runInNewContext(
+    ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+      },
+    }).outputText,
+    {
+      module: target,
+      exports: target.exports,
+      require: (name) => {
+        assert.ok(name in dependencies, `unexpected dependency ${name}`);
+        return dependencies[name];
+      },
+    }
+  );
+  return target.exports;
+}
+
+const fvgModule = loadModule("./fair-value-gaps.ts");
+const {
+  FVG_COLORS,
+  DEFAULT_FVG_MIN_GAP_ATR_RATIO,
+  resolveVisibleFairValueGapBounds,
+  detectVisibleFairValueGaps,
+  areFairValueGapZonesEqual,
+} = fvgModule;
+const { FairValueGapsPrimitive } = loadModule("./fair-value-gaps-primitive.ts", {
+  "./fair-value-gaps": fvgModule,
+});
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const bar = (time, open, high, low, close) => ({ time, open, high, low, close });
+
+test("detects bullish and bearish 3-candle FVGs with exact lower/upper/CE boundaries", () => {
+  const candles = [
+    bar(1, 100, 102, 99, 101),   // C1 bullish
+    bar(2, 101, 110, 101, 109),  // C2 bullish impulse
+    bar(3, 109, 112, 106, 111),  // C3 bullish -> gap [102, 106], CE = 104
+    bar(4, 111, 113, 109, 110),  // neutral
+    bar(5, 110, 111, 108, 109),  // C1 bearish
+    bar(6, 109, 109, 98, 99),    // C2 bearish impulse (also mitigates bullish FVG at time 6!)
+    bar(7, 99, 103, 97, 98),     // C3 bearish -> gap [103, 108], CE = 105.5
+  ];
+
+  const zones = detectVisibleFairValueGaps(candles, 0, candles.length, {
+    minGapAtrRatio: 0,
+  });
+
+  assert.equal(zones.length, 2);
+
+  assert.equal(zones[0].direction, "bullish");
+  assert.equal(zones[0].startTime, 1);
+  assert.equal(zones[0].impulseTime, 2);
+  assert.equal(zones[0].confirmTime, 3);
+  assert.equal(zones[0].lower, 102);
+  assert.equal(zones[0].upper, 106);
+  assert.equal(zones[0].ce, 104);
+  assert.equal(zones[0].mitigated, true);
+  assert.equal(zones[0].mitigatedTime, 6);
+
+  assert.equal(zones[1].direction, "bearish");
+  assert.equal(zones[1].startTime, 5);
+  assert.equal(zones[1].impulseTime, 6);
+  assert.equal(zones[1].confirmTime, 7);
+  assert.equal(zones[1].lower, 103);
+  assert.equal(zones[1].upper, 108);
+  assert.equal(zones[1].ce, 105.5);
+  assert.equal(zones[1].mitigated, false);
+  assert.equal(zones[1].mitigatedTime, null);
+});
+
+test("partial mitigation keeps FVG open; full penetration truncates at the first mitigating candle", () => {
+  const candles = [
+    bar(1, 100, 102, 99, 101),
+    bar(2, 101, 110, 101, 109),
+    bar(3, 109, 112, 106, 111),  // bullish FVG [102, 106]
+    bar(4, 111, 112, 104, 108),  // touches CE (104), partial fill -> still open
+    bar(5, 108, 109, 102.01, 107), // almost filled -> still open
+    bar(6, 107, 108, 102, 105),  // exact touch of lower=102 -> fully mitigated at time 6
+    bar(7, 105, 106, 100, 101),  // deeper later bar must not replace first mitigation time
+  ];
+
+  // Before bar 6 is revealed: still unmitigated
+  const beforeFill = detectVisibleFairValueGaps(candles, 0, 5, { minGapAtrRatio: 0 });
+  assert.equal(beforeFill.length, 1);
+  assert.equal(beforeFill[0].mitigated, false);
+  assert.equal(beforeFill[0].mitigatedTime, null);
+
+  // Once bar 6 and 7 are revealed: mitigated at first full fill (time 6)
+  const afterFill = detectVisibleFairValueGaps(candles, 0, 7, { minGapAtrRatio: 0 });
+  assert.equal(afterFill.length, 1);
+  assert.equal(afterFill[0].mitigated, true);
+  assert.equal(afterFill[0].mitigatedTime, 6);
+});
+
+test("lightweight ATR filter removes tiny noise gaps while preserving meaningful FVGs", () => {
+  // 14 bars with constant range 10 -> ATR14 = 10, default threshold = 0.2 * 10 = 2.0
+  const warmup = Array.from({ length: 14 }, (_, i) =>
+    bar(i + 1, 100, 105, 95, 100)
+  );
+  const noiseAndSignal = [
+    ...warmup,
+    // Tiny bullish gap: C1.high = 105 (bar 14), C2 = bar 15, C3.low = 106 -> gap = 1.0 (< 2.0)
+    bar(15, 100, 108, 100, 107),
+    bar(16, 107, 112, 106, 111),
+    // Meaningful bullish gap: C1.high = 112 (bar 16), C2 = bar 17, C3.low = 117 -> gap = 5.0 (>= ~2.0)
+    // Keep bar 17 low <= bar 15 high (108) so bar 15..17 does not form an overlapping FVG.
+    bar(17, 111, 120, 108, 119),
+    bar(18, 119, 123, 117, 122),
+  ];
+
+  const filtered = detectVisibleFairValueGaps(
+    noiseAndSignal,
+    13, // starts at bar 14; ATR warms up from bars 1..14!
+    noiseAndSignal.length
+  );
+  assert.equal(DEFAULT_FVG_MIN_GAP_ATR_RATIO, 0.2);
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].startTime, 16);
+  assert.equal(filtered[0].lower, 112);
+  assert.equal(filtered[0].upper, 117);
+  assert.equal(filtered[0].ce, 114.5);
+
+  const unfiltered = detectVisibleFairValueGaps(
+    noiseAndSignal,
+    13,
+    noiseAndSignal.length,
+    { minGapAtrRatio: 0 }
+  );
+  assert.equal(unfiltered.length, 2);
+});
+
+test("strictly excludes candles beyond visibleEnd (never leaks future backtest bars)", () => {
+  const candles = [
+    bar(1, 100, 102, 99, 101),
+    bar(2, 101, 110, 101, 109),
+    bar(3, 109, 112, 106, 111), // bullish FVG [102, 106]
+    bar(4, 111, 112, 95, 96),   // unrevealed future bar that would mitigate it
+    bar(5, 96, 97, 80, 82),     // unrevealed future bar
+    bar(6, 82, 85, 78, 80),     // unrevealed future bearish FVG
+  ];
+
+  const revealedOnly = detectVisibleFairValueGaps(candles, 0, 3, { minGapAtrRatio: 0 });
+  assert.equal(revealedOnly.length, 1);
+  assert.equal(revealedOnly[0].mitigated, false);
+  assert.equal(revealedOnly[0].mitigatedTime, null);
+});
+
+test("resolveVisibleFairValueGapBounds clamps logical range to chart window and revealedCount", () => {
+  assert.deepEqual(
+    plain(resolveVisibleFairValueGapBounds({ from: 500, to: 1000 }, { from: -10.4, to: 42.2 }, 1000)),
+    { visibleStart: 489, visibleEnd: 544 }
+  );
+  // In backtest mode with right whitespace, visibleEnd must never exceed revealedCount.
+  assert.deepEqual(
+    plain(resolveVisibleFairValueGapBounds({ from: 0, to: 200 }, { from: 120.5, to: 230.8 }, 200)),
+    { visibleStart: 120, visibleEnd: 200 }
+  );
+  // Null logicalRange falls back cleanly to the chart window clamped by revealedCount.
+  assert.deepEqual(
+    plain(resolveVisibleFairValueGapBounds({ from: 100, to: 300 }, null, 250)),
+    { visibleStart: 100, visibleEnd: 250 }
+  );
+  assert.deepEqual(
+    plain(resolveVisibleFairValueGapBounds({ from: 0, to: 100 }, { from: 0, to: 50 }, 0)),
+    { visibleStart: 0, visibleEnd: 0 }
+  );
+});
+
+test("areFairValueGapZonesEqual detects structural changes accurately", () => {
+  const base = [
+    {
+      id: "fvg_bullish_1_3",
+      direction: "bullish",
+      startTime: 1,
+      impulseTime: 2,
+      confirmTime: 3,
+      mitigatedTime: null,
+      lower: 102,
+      upper: 106,
+      ce: 104,
+      mitigated: false,
+      atrRatio: 1,
+    },
+  ];
+  assert.equal(areFairValueGapZonesEqual(base, structuredClone(base)), true);
+  assert.equal(
+    areFairValueGapZonesEqual(base, [{ ...base[0], mitigated: true, mitigatedTime: 6 }]),
+    false
+  );
+  assert.equal(areFairValueGapZonesEqual(base, []), false);
+});
+
+test("uses distinct teal/pink palette separate from candles and existing overlays", () => {
+  assert.equal(FVG_COLORS.bullish, "#2dd4bf");
+  assert.equal(FVG_COLORS.bearish, "#f472b6");
+  const existingColors = new Set([
+    "#10b981", // candle up / buy
+    "#ef4444", // candle down / sell
+    "#60a5fa", // support
+    "#c084fc", // resistance / manual zone
+    "#2962ff", // manual drawings
+    "#ffff00", // automatic pens
+    "#00ff00", // automatic segments
+    "#f59e0b", // above liquidity / boll middle / VP
+    "#38bdf8", // below liquidity / boll outer
+  ]);
+  assert.equal(existingColors.has(FVG_COLORS.bullish), false);
+  assert.equal(existingColors.has(FVG_COLORS.bearish), false);
+});
+
+test("primitive draws unmitigated zone to right edge, truncates mitigated zone, draws CE dashed line, and repaints on detach", () => {
+  const zones = [
+    {
+      id: "fvg_bullish_10_12",
+      direction: "bullish",
+      startTime: 10,
+      impulseTime: 11,
+      confirmTime: 12,
+      mitigatedTime: null,
+      lower: 100,
+      upper: 110,
+      ce: 105,
+      mitigated: false,
+      atrRatio: 1.2,
+    },
+    {
+      id: "fvg_bearish_20_22",
+      direction: "bearish",
+      startTime: 20,
+      impulseTime: 21,
+      confirmTime: 22,
+      mitigatedTime: 25,
+      lower: 120,
+      upper: 130,
+      ce: 125,
+      mitigated: true,
+      atrRatio: 0.9,
+    },
+  ];
+
+  const primitive = new FairValueGapsPrimitive(zones);
+  let updateRequests = 0;
+  const xByTime = { 10: 100, 20: 200, 25: 320 };
+  const chart = {
+    timeScale: () => ({
+      timeToCoordinate: (time) => xByTime[time] ?? null,
+      getVisibleRange: () => ({ from: 1, to: 40 }),
+    }),
+  };
+  const series = {
+    priceToCoordinate: (price) => 500 - price * 2,
+  };
+
+  primitive.attached({ chart, series, requestUpdate: () => { updateRequests += 1; } });
+  assert.equal(updateRequests, 1);
+
+  const fillRects = [];
+  const ceLines = [];
+  let dash = [];
+  let lastMove = null;
+  let currentStroke = "";
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    globalAlpha: 1,
+    lineWidth: 1,
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    save() {},
+    restore() {},
+    setLineDash(next) { dash = [...next]; },
+    fillRect(x, y, w, h) {
+      fillRects.push({ x, y, w, h, color: this.fillStyle, alpha: this.globalAlpha });
+    },
+    strokeRect() {},
+    beginPath() { currentStroke = ""; },
+    moveTo(x, y) { lastMove = { x, y }; },
+    lineTo(x, y) {
+      currentStroke = this.strokeStyle;
+      if (dash.length > 0 && lastMove) {
+        ceLines.push({
+          x1: lastMove.x,
+          y1: lastMove.y,
+          x2: x,
+          y2: y,
+          dash: [...dash],
+          color: currentStroke,
+        });
+      }
+    },
+    stroke() {},
+    measureText(text) { return { width: text.length * 6 }; },
+    fillText() {},
+  };
+
+  const target = {
+    useMediaCoordinateSpace: (cb) => cb({ context: ctx, mediaSize: { width: 800, height: 600 } }),
+  };
+
+  // Pane view 0 is the background box + CE dashed line layer
+  primitive.paneViews()[0].renderer().draw(target);
+
+  assert.equal(fillRects.length, 2);
+  // Mitigated bearish zone renders first, truncated at x=320 (width 120)
+  assert.equal(fillRects[0].color, FVG_COLORS.bearish);
+  assert.equal(fillRects[0].x, 200);
+  assert.equal(fillRects[0].w, 120);
+  // Unmitigated bullish zone renders second, extending to mediaSize.width=800 (width 700)
+  assert.equal(fillRects[1].color, FVG_COLORS.bullish);
+  assert.equal(fillRects[1].x, 100);
+  assert.equal(fillRects[1].w, 700);
+
+  // Two CE dashed midlines matching each zone's exact horizontal extent and midpoint y
+  assert.equal(ceLines.length, 2);
+  assert.deepEqual(ceLines[0], { x1: 200, y1: 250.5, x2: 320, y2: 250.5, dash: [3, 3], color: FVG_COLORS.bearish });
+  assert.deepEqual(ceLines[1], { x1: 100, y1: 290.5, x2: 800, y2: 290.5, dash: [5, 4], color: FVG_COLORS.bullish });
+
+  // Detaching requests a repaint to immediately clear the canvas
+  primitive.detached();
+  assert.equal(updateRequests, 2);
+});
+
+test("real market fixture yields valid CE midpoints and chronologically valid mitigation times", () => {
+  const fixture = JSON.parse(
+    fs.readFileSync(new URL("./fixtures/gbp-usd-h4-202107.json", import.meta.url), "utf8")
+  );
+  const candles = fixture.candles;
+  const visibleStart = Math.max(0, candles.length - 150);
+  const zones = detectVisibleFairValueGaps(candles, visibleStart, candles.length);
+
+  assert.ok(zones.length > 0, "expected real fixture slice to produce FVGs");
+  for (const zone of zones) {
+    assert.ok(zone.upper > zone.lower);
+    assert.ok(zone.ce > zone.lower && zone.ce < zone.upper);
+    assert.ok(zone.startTime < zone.impulseTime && zone.impulseTime < zone.confirmTime);
+    if (zone.mitigated) {
+      assert.ok(zone.mitigatedTime > zone.confirmTime);
+    } else {
+      assert.equal(zone.mitigatedTime, null);
+    }
+  }
+});

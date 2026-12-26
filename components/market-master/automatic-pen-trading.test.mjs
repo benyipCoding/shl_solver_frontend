@@ -409,7 +409,7 @@ function pageHarness(data, index, initialTrades = [], penMode = "simple") {
     // Session breaks are display-only; the step handler refreshes them per candle.
     sessionBreaksPrimitiveRef: { current: null }, sessionBreaksEnabledRef: { current: false },
     timeframeRef: { current: "H4" }, timeframeSeconds: () => 14400,
-    updateLiquidityOverlay() {}, requestedFocusRangeRef: { current: null },
+    updateLiquidityOverlay() {}, updateFairValueGaps() {}, requestedFocusRangeRef: { current: null },
     ...risk, priceDecimals: 5,
     automaticRunRef: { current: null }, automaticTradingConfigRef: { current: { ...configModule.DEFAULT_AUTOMATIC_TRADING_CONFIG, penMode, firstOrderUnits: 1234 } },
     restartingBacktestRef: { current: false }, backtestSampleRef: { current: null }, chartPanGuardRef: { current: null },
@@ -969,7 +969,7 @@ function installRestartHarness(context, sample) {
     clientSessionIdRef: { current: "original-session" }, stateRef: { current: { lastHoveredTime: 123 } },
     setIsRestartingBacktest() {}, setManagedTradeId() {}, clearClosedTradeMarkers() {},
     simPendingOrdersRef: { current: [] }, setSimPendingOrders() {}, setPendingDialog() {},
-    disableAutomaticDrawings() {}, resetSupportResistance() {},
+    disableAutomaticDrawings() {}, resetSupportResistance() {}, resetFairValueGaps() {},
     stopAutomaticTrading: () => { context.isAutomaticTradingEnabled = false; context.advanceAutomaticTrading = () => null; },
     toggleAutomaticTrading: (startTime) => {
       const warmup = context.fullDataRef.current.slice(0, context.currentIndexRef.current).filter((bar) => startTime == null || bar.time >= startTime);
