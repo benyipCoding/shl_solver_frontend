@@ -95,7 +95,7 @@ const requestApi = async <T>(
 };
 
 export const getAdminMe = async (fetcher: CmsFetcher) => {
-  return requestApi<AdminSessionUser>(fetcher, "/api/user/me", undefined, true);
+  return requestApi<AdminSessionUser>(fetcher, "/api/user/me", { cache: "no-store" }, true);
 };
 
 export const listAdminUsers = async (
@@ -112,6 +112,7 @@ export const listAdminUsers = async (
     is_active: toBooleanQuery(filters.isActive),
     is_staff: toBooleanQuery(filters.isStaff),
     is_superuser: toBooleanQuery(filters.isSuperuser),
+    is_karat_admin: toBooleanQuery(filters.isKaratAdmin),
     can_use_karat_autopilot: toBooleanQuery(filters.canUseKaratAutopilot),
     start_at: toIsoDateTime(filters.startAt),
     end_at: toIsoDateTime(filters.endAt),

@@ -104,6 +104,7 @@ export default function AdminToolbar({
           "isActive",
           "isStaff",
           "isSuperuser",
+          "isKaratAdmin",
           "startAt",
           "endAt",
           "minCredits",
@@ -165,6 +166,13 @@ export default function AdminToolbar({
         key: "isSuperuser",
         label: `超级管理员：${usersFilters.isSuperuser === "true" ? "仅超管" : "排除超管"}`,
         onRemove: () => onUsersFiltersChange?.({ isSuperuser: "all" }),
+      });
+    }
+    if (usersFilters.isKaratAdmin !== "all") {
+      activePills.push({
+        key: "isKaratAdmin",
+        label: usersFilters.isKaratAdmin === "true" ? "仅 Karat 管理员" : "排除 Karat 管理员",
+        onRemove: () => onUsersFiltersChange?.({ isKaratAdmin: "all" }),
       });
     }
     if (usersFilters.minCredits || usersFilters.maxCredits) {
@@ -452,7 +460,7 @@ export default function AdminToolbar({
                   <option value="false">排除工作人员</option>
                 </select>
               </Field>
-              <Field label="管理员权限">
+              <Field label="超级管理员">
                 <select
                   className={controlClassName}
                   value={usersFilters?.isSuperuser}
@@ -466,6 +474,21 @@ export default function AdminToolbar({
                   <option value="all">全部</option>
                   <option value="true">仅超级管理员</option>
                   <option value="false">排除超级管理员</option>
+                </select>
+              </Field>
+              <Field label="Karat 管理员">
+                <select
+                  className={controlClassName}
+                  value={usersFilters?.isKaratAdmin}
+                  onChange={(event) =>
+                    onUsersFiltersChange?.({
+                      isKaratAdmin: event.target.value as UserFilters["isKaratAdmin"],
+                    })
+                  }
+                >
+                  <option value="all">全部</option>
+                  <option value="true">仅 Karat 管理员</option>
+                  <option value="false">排除 Karat 管理员</option>
                 </select>
               </Field>
               <Field label="最小算力余额">

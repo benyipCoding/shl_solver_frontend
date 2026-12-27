@@ -22,7 +22,9 @@ const UserHeaderActions = ({
 }) => {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, logout, login } = useAuth();
+  const { user, isLoading, logout, login } = useAuth();
+  const userId = user?.id;
+  const inCms = pathname === "/cms" || pathname.startsWith("/cms/");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [balance, setBalance] = useState<{
     free_credits: number;
@@ -54,24 +56,26 @@ const UserHeaderActions = ({
     }
   }, [fetchBalance, isProfileOpen, user]);
 
-  const getMe = useCallback(async () => {
-    // 如果已有用户且存在 `is_superuser` 字段，说明是完整的缓存
-    if (user && user.is_superuser !== undefined) return;
-    try {
-      const res = await customFetch("/api/user/me");
-      if (res.status === 401) {
-        return;
+  useEffect(() => {
+    // Roles can change without a new login. Inside the CMS, AuthGuard already
+    // refreshes this same profile before it renders the header.
+    if (isLoading || inCms) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const refreshProfile = async () => {
+      try {
+        const res = await customFetch("/api/user/me", { cache: "no-store", signal });
+        if (res.status === 401) return;
+        if (!res.ok) throw new Error(`获取用户信息失败: ${res.statusText}`);
+        const { data } = await res.json();
+        if (!signal.aborted && data?.id != null) login(data);
+      } catch (error) {
+        if (!signal.aborted) console.error("Error fetching user info:", error);
       }
-      if (!res.ok) {
-        throw new Error(`获取用户信息失败: ${res.statusText}`);
-      }
-      const data = await res.json();
-      login(data.data);
-      return;
-    } catch (error) {
-      console.error("Error fetching user info:", error);
-    }
-  }, [customFetch, login, user]);
+    };
+    void refreshProfile();
+    return () => controller.abort();
+  }, [customFetch, inCms, isLoading, login, userId]);
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -84,11 +88,10 @@ const UserHeaderActions = ({
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
-    void getMe();
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [getMe]);
+  }, []);
 
   // Generate a consistent color from string
   const getAvatarColor = (str: string) => {
@@ -186,16 +189,16 @@ const UserHeaderActions = ({
               </div>
 
               <div className="py-1">
-                {user.is_superuser && (
+                {(user.is_superuser || user.is_karat_admin) && (
                   <button
                     onClick={() => {
                       setIsProfileOpen(false);
-                      router.push("/cms");
+                      router.push(user.is_superuser ? "/cms" : "/cms/karat");
                     }}
                     className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 flex items-center transition-colors"
                   >
                     <ShieldCheck className="w-4 h-4 mr-2 text-sky-500" />
-                    后台数据管理
+                    {user.is_superuser ? "后台数据管理" : "Karat 洞察"}
                   </button>
                 )}
                 <button

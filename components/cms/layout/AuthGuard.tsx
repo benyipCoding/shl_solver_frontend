@@ -1,27 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useFetch } from "@/context/FetchContext";
 import { getAdminMe } from "@/components/cms/api";
 import CmsDataProvider from "../CmsDataProvider";
 
-type AccessState = "checking" | "granted" | "denied";
+type CmsAccess = { isSuperuser: boolean };
+type AccessState =
+  | { status: "checking" }
+  | { status: "denied"; message: string }
+  | ({ status: "granted"; userId: number } & CmsAccess);
+
+const CmsAccessContext = createContext<CmsAccess | null>(null);
+
+export function useCmsAccess() {
+  const access = useContext(CmsAccessContext);
+  if (!access) throw new Error("CMS access must be verified by AuthGuard");
+  return access;
+}
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const pathname = usePathname();
+  const { user, isLoading, login } = useAuth();
   const { customFetch } = useFetch();
 
-  const [accessState, setAccessState] = useState<AccessState>("checking");
-  const [verifiedUserId, setVerifiedUserId] = useState<number | null>(null);
+  const [access, setAccess] = useState<AccessState>({ status: "checking" });
   const userId = user?.id;
-  const [accessMessage, setAccessMessage] = useState<string | null>(null);
 
   const redirectToAuth = useCallback(() => {
-    // 根据您的要求，在 CMS 页面未登录或登出时，将 callbackUrl 指向主页 '/'
     // 避免普通账户登录后直接跳回 /cms 导致鉴权失败循环。
     const params = new URLSearchParams();
     params.set("callbackUrl", "/");
@@ -36,52 +46,79 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    let active = true;
+    let sequence = 0;
 
     const verifyAdmin = async () => {
-      // 移除 setAccessState("checking")，避免在 re-render 重新校验时触发闪屏
+      const check = ++sequence;
       try {
         const currentUser = await getAdminMe(customFetch);
-        if (!active) return;
+        if (check !== sequence) return;
 
-        if (!currentUser.is_superuser) {
+        // Local storage restores the header only. Access always comes from /user/me.
+        if (!currentUser?.id) throw new Error("获取用户信息失败");
+        login(currentUser);
+        if (currentUser.is_superuser !== true && currentUser.is_karat_admin !== true) {
+          setAccess({ status: "checking" });
           router.replace("/");
           return;
         }
 
-        setAccessMessage(null);
-        setVerifiedUserId(userId);
-        setAccessState("granted");
+        setAccess({
+          status: "granted",
+          userId: currentUser.id,
+          isSuperuser: currentUser.is_superuser === true,
+        });
       } catch (error: unknown) {
-        if (!active) return;
+        if (check !== sequence) return;
 
         const message =
           error instanceof Error ? error.message : "无法校验管理员身份";
+        setAccess({ status: "denied", message });
         if (
           message.includes("401") ||
           message.includes("Unauthorized") ||
           message.includes("获取用户信息失败")
         ) {
           redirectToAuth();
-          return;
         }
-
-        setAccessState("denied");
-        setAccessMessage(message);
       }
     };
 
+    const onVisible = () => {
+      if (!document.hidden) void verifyAdmin();
+    };
+    const onAccountChange = (event: StorageEvent) => {
+      if (event.key !== "user_info" && event.key !== null) return;
+      setAccess({ status: "checking" });
+      void verifyAdmin();
+    };
     void verifyAdmin();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("storage", onAccountChange);
 
     return () => {
-      active = false;
+      sequence += 1;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("storage", onAccountChange);
     };
-  }, [customFetch, isLoading, router, userId, redirectToAuth]);
+  }, [customFetch, isLoading, login, router, userId, redirectToAuth]);
+
+  // App Router preserves this layout across navigations. Guard each destination
+  // before mounting its children or starting any of its data requests.
+  const redirectToKarat =
+    access.status === "granted" &&
+    access.userId === userId &&
+    !access.isSuperuser &&
+    pathname !== "/cms/karat";
+  useEffect(() => {
+    if (redirectToKarat) router.replace("/cms/karat");
+  }, [redirectToKarat, router]);
 
   if (
     isLoading ||
-    accessState === "checking" ||
-    (accessState === "granted" && verifiedUserId !== userId)
+    redirectToKarat ||
+    access.status === "checking" ||
+    (access.status === "granted" && access.userId !== userId)
   ) {
     return (
       <div
@@ -93,7 +130,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (accessState === "denied") {
+  if (access.status === "denied") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950 px-4">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
@@ -104,7 +141,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
             无权访问
           </h2>
           <p className="text-slate-500 dark:text-slate-400 mb-8">
-            {accessMessage}
+            {access.message}
           </p>
           <div className="flex justify-center gap-4">
             <button
@@ -125,7 +162,11 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return user ? (
-    <CmsDataProvider key={user.id}>{children}</CmsDataProvider>
-  ) : null;
+  return (
+    <CmsAccessContext.Provider value={access}>
+      <CmsDataProvider key={`${access.userId}:${access.isSuperuser}`}>
+        {children}
+      </CmsDataProvider>
+    </CmsAccessContext.Provider>
+  );
 }

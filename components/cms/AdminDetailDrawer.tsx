@@ -25,7 +25,7 @@ import {
   formatNumber,
   getActiveStatus,
   getAmountTone,
-  getUserRole,
+  getUserRoles,
 } from "@/components/cms/format";
 
 interface AdminDetailDrawerProps {
@@ -120,7 +120,6 @@ export default function AdminDetailDrawer({
           state.tab === "users" &&
           (() => {
             const user = state.data as AdminUserDetail;
-            const role = getUserRole(user);
             const status = getActiveStatus(user.is_active);
 
             return (
@@ -141,11 +140,14 @@ export default function AdminDetailDrawer({
                       >
                         {status.label}
                       </span>
-                      <span
-                        className={`rounded-full border px-3 py-1 text-xs font-medium ${role.className}`}
-                      >
-                        {role.label}
-                      </span>
+                      {getUserRoles(user).map((role) => (
+                        <span
+                          key={role.label}
+                          className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium ${role.className}`}
+                        >
+                          {role.label}
+                        </span>
+                      ))}
                     </div>
                   </div>
 

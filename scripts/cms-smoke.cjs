@@ -66,6 +66,7 @@ async function main() {
       is_active: index !== 1,
       is_staff: index === 2,
       is_superuser: false,
+      is_karat_admin: false,
       mobile_phone: null,
       total_token_count: 17800 + index * 7300,
       free_credits: 40,
@@ -75,6 +76,7 @@ async function main() {
       updated_at: null,
     }));
     const calls = [];
+    const edits = [];
     const deductions = [];
     let listDelay = 50;
     let failWalletList = false;
@@ -109,6 +111,10 @@ async function main() {
       if (url.pathname === "/api/admin/homepage")
         return reply({ active_version: 1, revision: 0 });
       if (/\/wallets\/\d+$/.test(url.pathname)) return reply(wallet);
+      if (url.pathname === "/api/admin/users/2" && req.method() === "PATCH") {
+        edits.push(req.postDataJSON());
+        Object.assign(users[0], req.postDataJSON());
+      }
       if (/\/users\/\d+$/.test(url.pathname))
         return reply({
           ...users[0],
@@ -175,6 +181,18 @@ async function main() {
     const base = process.env.CMS_BASE_URL || "http://localhost:3000";
     await page.goto(base + "/cms/users");
     await page.getByRole("button", { name: "林晓", exact: true }).waitFor();
+    for (const grant of [true, false]) {
+      await page.getByRole("button", { name: "编辑", exact: true }).first().click();
+      const edit = page.getByRole("dialog", { name: "编辑用户资料" });
+      const role = edit.getByLabel("Karat 管理员", { exact: true });
+      assert.equal(await role.inputValue(), String(!grant));
+      await role.selectOption(String(grant));
+      const refreshed = page.waitForResponse((r) => r.url().includes("/api/admin/users?"));
+      await edit.getByRole("button", { name: "保存修改" }).click();
+      await refreshed;
+      await page.getByRole("cell").getByText("Karat 管理员", { exact: true }).waitFor({ state: grant ? "visible" : "hidden" });
+    }
+    assert.deepEqual(edits, [{ is_karat_admin: true }, { is_karat_admin: false }]);
     await page.screenshot({
       path: path.join(output, "desktop-users.png"),
       fullPage: true,

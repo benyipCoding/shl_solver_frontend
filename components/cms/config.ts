@@ -49,6 +49,7 @@ export const DEFAULT_USER_FILTERS: UserFilters = {
   isActive: "all",
   isStaff: "all",
   isSuperuser: "all",
+  isKaratAdmin: "all",
   canUseKaratAutopilot: "all",
   startAt: "",
   endAt: "",

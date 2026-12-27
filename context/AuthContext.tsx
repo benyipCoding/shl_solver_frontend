@@ -2,6 +2,7 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useState,
   useEffect,
@@ -77,7 +78,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [isLoading, user]);
 
-  const login = (userData: User) => {
+  const login = useCallback((userData: User) => {
     setUser(userData);
     localStorage.setItem(
       "user_info",
@@ -87,9 +88,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         email: userData.email,
         is_staff: userData.is_staff,
         is_superuser: userData.is_superuser,
+        is_karat_admin: userData.is_karat_admin,
       })
     );
-  };
+  }, []);
 
   const logout = async () => {
     // 调用后端登出接口

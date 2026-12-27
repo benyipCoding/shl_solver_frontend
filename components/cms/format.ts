@@ -76,30 +76,42 @@ export const formatActionTypeLabel = (value: ActionType) => {
   return labels[value] || value;
 };
 
-export const getUserRole = (
-  user: Pick<AdminUserSummary, "is_superuser" | "is_staff">
+export const getUserRoles = (
+  user: Pick<AdminUserSummary, "is_superuser" | "is_staff" | "is_karat_admin">
 ) => {
+  const roles = [];
   if (user.is_superuser) {
-    return {
+    roles.push({
       label: "超级管理员",
       className:
         "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200",
-    };
+    });
+  }
+
+  if (user.is_karat_admin) {
+    roles.push({
+      label: "Karat 管理员",
+      className:
+        "border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-500/30 dark:bg-teal-500/10 dark:text-teal-200",
+    });
   }
 
   if (user.is_staff) {
-    return {
+    roles.push({
       label: "工作人员",
       className:
         "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200",
-    };
+    });
   }
 
-  return {
-    label: "普通用户",
-    className:
-      "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-500/30 dark:bg-slate-500/10 dark:text-slate-200",
-  };
+  if (!roles.length) {
+    roles.push({
+      label: "普通用户",
+      className:
+        "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-500/30 dark:bg-slate-500/10 dark:text-slate-200",
+    });
+  }
+  return roles;
 };
 
 export const getActiveStatus = (isActive: boolean) => {

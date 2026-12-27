@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { useFetch } from "@/context/FetchContext";
+import { useCmsAccess } from "@/components/cms/layout/AuthGuard";
 import PageHeading from "@/components/cms/PageHeading";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
@@ -107,6 +108,7 @@ function fmtDurationMin(sec: number): string {
 
 export default function KaratAdminCmsPage() {
   const { customFetch } = useFetch();
+  const { isSuperuser } = useCmsAccess();
   const cards = useKaratCards();
   const Row = cards ? "li" : "tr";
   const Cell = cards ? KaratCardField : "td";
@@ -399,6 +401,7 @@ export default function KaratAdminCmsPage() {
 
   const handleAdminRevokeShare = useCallback(
     async (sessionUid: string) => {
+      if (!isSuperuser) return;
       setShareBusyUid(sessionUid);
       try {
         const res = await customFetch(
@@ -423,7 +426,7 @@ export default function KaratAdminCmsPage() {
         setShareBusyUid(null);
       }
     },
-    [customFetch, syncShareStateInUi]
+    [customFetch, isSuperuser, syncShareStateInUi]
   );
 
   const handleAdminExportReport = useCallback(
@@ -604,6 +607,7 @@ export default function KaratAdminCmsPage() {
   ]);
 
   const handleToggleQuestionSet = async (q: KaratAdminQuestionSetItem) => {
+    if (!isSuperuser) return;
     const nextStatus =
       q.verification_status === "verified" ? "disabled" : "verified";
     setUpdatingQsetId(q.id);
@@ -634,7 +638,7 @@ export default function KaratAdminCmsPage() {
   };
 
   const handleRefreshAll = () => {
-    setQuotaRefresh((version) => version + 1);
+    if (isSuperuser) setQuotaRefresh((version) => version + 1);
     void loadOverview();
     if (mainTab === "sessions") void loadSessions();
     if (mainTab === "bank") void loadQuestionBank();
@@ -651,7 +655,9 @@ export default function KaratAdminCmsPage() {
     <div className="karat-insights space-y-4 md:space-y-6">
       <PageHeading
         title="Karat 模拟考洞察"
-        description="追踪完考漏斗、Redo 提分效果、语音延迟、AI 私教高频追问与逐场录像级还原，持续驱动体验迭代。"
+        description={isSuperuser
+          ? "追踪完考漏斗、Redo 提分效果、语音延迟、AI 私教高频追问与逐场录像级还原，持续驱动体验迭代。"
+          : "可查看考试详情、导出评估报告和开启公开分享。需要关闭分享时，请联系超级管理员。"}
         icon={Headphones}
       >
         {/* Timeframe Switcher */}
@@ -711,7 +717,12 @@ export default function KaratAdminCmsPage() {
             short: "场次明细",
             icon: MessageSquareText,
           },
-          { id: "bank", label: "题库健康度与管理", short: "题库管理", icon: BookOpen },
+          {
+            id: "bank",
+            label: isSuperuser ? "题库健康度与管理" : "题库健康度",
+            short: isSuperuser ? "题库管理" : "题库概览",
+            icon: BookOpen,
+          },
         ].map((t) => (
           <button
             key={t.id}
@@ -729,7 +740,7 @@ export default function KaratAdminCmsPage() {
             <span className="md:hidden">{t.short}</span>
           </button>
         ))}
-        <KaratQuotaRequests refreshKey={quotaRefresh} />
+        {isSuperuser && <KaratQuotaRequests refreshKey={quotaRefresh} />}
       </div>
 
       {/* ===================================================================== */}
@@ -2124,11 +2135,13 @@ export default function KaratAdminCmsPage() {
       {/* ===================================================================== */}
       {mainTab === "bank" && (
         <div className="space-y-4">
-          <KaratBankMaintenance
-            bank={loadingBank ? null : questionSets}
-            onRefresh={loadQuestionBank}
-            domains={DOMAIN_LABELS}
-          />
+          {isSuperuser && (
+            <KaratBankMaintenance
+              bank={loadingBank ? null : questionSets}
+              onRefresh={loadQuestionBank}
+              domains={DOMAIN_LABELS}
+            />
+          )}
           <KaratFilters
             search={bankKeyword}
             onSearch={setBankKeyword}
@@ -2408,9 +2421,11 @@ export default function KaratAdminCmsPage() {
                           />
                         )}
                       />
-                      <th className="px-4 py-3 text-right font-semibold">
-                        管理
-                      </th>
+                      {isSuperuser && (
+                        <th className="px-4 py-3 text-right font-semibold">
+                          管理
+                        </th>
+                      )}
                     </tr>
                   </thead>
                 }
@@ -2418,7 +2433,7 @@ export default function KaratAdminCmsPage() {
                 {filteredQuestionSets.length === 0 ? (
                   <Row>
                     <Cell
-                      colSpan={9}
+                      colSpan={isSuperuser ? 9 : 8}
                       className="py-16 text-center text-sm text-slate-400"
                     >
                       没有匹配筛选条件的题组。
@@ -2484,20 +2499,22 @@ export default function KaratAdminCmsPage() {
                           {bankStatusLabel(q.verification_status)}
                         </span>
                       </Cell>
-                      <Cell className="px-4 py-3 text-right">
-                        {q.verification_status === "superseded" ? (
-                          <span className="text-slate-500 dark:text-slate-400">仅供回放</span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={updatingQsetId === q.id}
-                            onClick={() => void handleToggleQuestionSet(q)}
-                            className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                          >
-                            {q.verification_status === "verified" ? "停用" : "启用"}
-                          </button>
-                        )}
-                      </Cell>
+                      {isSuperuser && (
+                        <Cell className="px-4 py-3 text-right">
+                          {q.verification_status === "superseded" ? (
+                            <span className="text-slate-500 dark:text-slate-400">仅供回放</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={updatingQsetId === q.id}
+                              onClick={() => void handleToggleQuestionSet(q)}
+                              className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                            >
+                              {q.verification_status === "verified" ? "停用" : "启用"}
+                            </button>
+                          )}
+                        </Cell>
+                      )}
                     </Row>
                   ))
                 )}
@@ -2515,7 +2532,7 @@ export default function KaratAdminCmsPage() {
           error={drawerError}
           onClose={() => setDrawerOpen(false)}
           onEnableOrCopyShare={handleAdminEnableOrCopyShare}
-          onRevokeShare={handleAdminRevokeShare}
+          onRevokeShare={isSuperuser ? handleAdminRevokeShare : undefined}
           onExportReport={handleAdminExportReport}
           shareBusyUid={shareBusyUid}
           exportBusyUid={exportBusyUid}

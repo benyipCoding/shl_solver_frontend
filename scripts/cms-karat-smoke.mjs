@@ -240,6 +240,87 @@ async function checkPhone({ page, main, button, resize, shot, device, engine }) 
   await checkCards(sessionsList, 20);
 }
 
+async function checkKaratAdmin(browser, url, device) {
+  const context = await browser.newContext({
+    ...(device || { viewport: { width: 1440, height: 900 } }),
+    serviceWorkers: "block",
+  });
+  // A stale cached superuser must never expose controls or load privileged lists.
+  await context.addInitScript((user) => {
+    if (!localStorage.getItem("user_info")) localStorage.setItem("user_info", JSON.stringify(user));
+  }, admin);
+  const manager = { ...admin, is_superuser: false, is_staff: false, is_karat_admin: true };
+  const calls = [];
+  const errors = [];
+  const session = { ...sessions[0], is_shared: false, share_token: null };
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    const { pathname, origin } = new URL(request.url());
+    if (origin !== url.origin) return route.abort();
+    if (!pathname.startsWith("/api/")) return route.continue();
+    const reply = (data) => route.fulfill({ json: { code: 200, data } });
+    if (pathname === "/api/user/me") return reply(manager);
+    if (pathname.startsWith("/api/admin/")) calls.push(request.method() + " " + pathname);
+    if (pathname.endsWith("/sessions/session-0")) {
+      return reply({ session, accent: "us", speech_rate: "normal", transcript: [], code_snapshots: [], evaluation: {} });
+    }
+    if (pathname.endsWith("/sessions/session-0/share") && request.method() === "POST") {
+      return reply({ is_shared: true, share_token: "test-link" });
+    }
+    return mockApi(route);
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.goto(new URL("/cms/users", url).href);
+    await page.waitForURL(url.href);
+    const main = page.locator(".karat-insights");
+    await main.locator('[data-table="domains"]').waitFor();
+    if (device) await page.getByRole("button", { name: "打开导航菜单" }).click();
+    const nav = page.getByRole("navigation", { name: "后台导航" });
+    assert.deepEqual(await nav.getByRole("link").allTextContents(), ["Karat 洞察"]);
+    if (device) await page.getByRole("button", { name: "关闭菜单" }).click();
+    assert.equal(await main.getByRole("button", { name: /额度重置/ }).count(), 0);
+    await main.getByRole("button", { name: /场次明细/ }).first().click();
+    await main.locator('[data-table="sessions"]').getByRole("button", { name: "回放" }).first().click();
+    const drawer = page.getByRole("dialog", { name: "Karat 场次全景回放" });
+    await drawer.getByRole("button", { name: "开启并复制分享链接" }).click();
+    await drawer.getByRole("link", { name: "预览分享页" }).waitFor();
+    assert.equal(await drawer.getByRole("button", { name: "关闭分享" }).count(), 0);
+    assert.ok(await drawer.getByRole("button", { name: "导出 MD" }).isEnabled());
+    await drawer.getByRole("button", { name: "关闭", exact: true }).click();
+    await main.getByRole("button", { name: /题库健康度|题库概览/ }).first().click();
+    const bank = main.locator('[data-table="bank"]');
+    await bank.getByText(title + "1", { exact: true }).first().waitFor();
+    assert.equal(await bank.getByRole("button", { name: /^(停用|启用)$/ }).count(), 0);
+    const allowed = new Set([
+      "GET /api/admin/karat/overview", "GET /api/admin/karat/sessions",
+      "GET /api/admin/karat/sessions/session-0", "POST /api/admin/karat/sessions/session-0/share",
+      "GET /api/admin/karat/question-sets",
+    ]);
+    assert.deepEqual(new Set(calls), allowed);
+    manager.is_karat_admin = false;
+    await page.reload();
+    await page.waitForURL(new URL("/", url).href);
+    assert.equal(await main.count(), 0);
+    const avatar = page.getByTitle(manager.username, { exact: true });
+    await avatar.click();
+    assert.equal(await page.getByRole("button", { name: /后台数据管理|Karat 洞察/ }).count(), 0);
+    manager.is_karat_admin = true;
+    await page.reload();
+    await avatar.click();
+    await page.getByRole("button", { name: "Karat 洞察", exact: true }).click();
+    await page.waitForURL(url.href);
+    await main.locator('[data-table="domains"]').waitFor();
+    assert.deepEqual(new Set(calls), allowed);
+    assert.deepEqual(errors, []);
+    console.log("Karat-only navigation, read access, public sharing and revocation passed");
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const out = process.env.CMS_SCREENSHOTS;
   if (out) await fs.mkdir(out, { recursive: true });
@@ -250,6 +331,7 @@ async function main() {
   const browser = engine === "webkit" ? await webkit.launch() :
     await chromium.launch({ channel: process.env.CMS_BROWSER || (engine ? undefined : "msedge") });
   try {
+    await checkKaratAdmin(browser, url, device);
     const context = await browser.newContext({
       ...(device || { viewport: { width: 1440, height: 900 }, hasTouch: true }),
       serviceWorkers: "block",

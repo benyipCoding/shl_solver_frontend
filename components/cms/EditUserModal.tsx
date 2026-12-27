@@ -41,6 +41,9 @@ export default function EditUserModal({
   const [isSuperuser, setIsSuperuser] = useState(() =>
     String(user?.is_superuser ?? false),
   );
+  const [isKaratAdmin, setIsKaratAdmin] = useState(() =>
+    String(user?.is_karat_admin ?? false),
+  );
 
   if (!open || !user) {
     return null;
@@ -49,14 +52,22 @@ export default function EditUserModal({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    await onSubmit({
-      username: username.trim(),
-      email: email.trim(),
-      mobile_phone: mobilePhone.trim() || null,
-      is_active: isActive === "true",
-      is_staff: isStaff === "true",
-      is_superuser: isSuperuser === "true",
-    });
+    // Only patch edited fields so stale profile data cannot restore a revoked role.
+    const changes: AdminUserUpdateRequest = {};
+    if (username.trim() !== user.username) changes.username = username.trim();
+    if (email.trim() !== user.email) changes.email = email.trim();
+    const phone = mobilePhone.trim() || null;
+    if (phone !== (user.mobile_phone ?? null)) changes.mobile_phone = phone;
+    if (isActive !== String(user.is_active)) changes.is_active = isActive === "true";
+    if (isStaff !== String(user.is_staff)) changes.is_staff = isStaff === "true";
+    if (isSuperuser !== String(user.is_superuser)) {
+      changes.is_superuser = isSuperuser === "true";
+    }
+    if (isKaratAdmin !== String(user.is_karat_admin ?? false)) {
+      changes.is_karat_admin = isKaratAdmin === "true";
+    }
+    if (Object.keys(changes).length === 0) return onClose();
+    await onSubmit(changes);
   };
 
   return (
@@ -194,7 +205,7 @@ export default function EditUserModal({
             </select>
           </div>
 
-          <div className="md:col-span-2">
+          <div>
             <label
               htmlFor="edit-isSuperuser"
               className="mb-2 block text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400"
@@ -212,6 +223,33 @@ export default function EditUserModal({
               <option value="false">关闭</option>
             </select>
           </div>
+
+          <div>
+            <label
+              htmlFor="edit-isKaratAdmin"
+              className="mb-2 block text-xs font-semibold tracking-wide text-slate-500 dark:text-slate-400"
+            >
+              Karat 管理员
+            </label>
+            <select
+              id="edit-isKaratAdmin"
+              aria-describedby="edit-karat-access"
+              disabled={submitting}
+              value={isKaratAdmin}
+              onChange={(event) => setIsKaratAdmin(event.target.value)}
+              className={inputClassName}
+            >
+              <option value="true">开启</option>
+              <option value="false">关闭</option>
+            </select>
+          </div>
+          <p
+            id="edit-karat-access"
+            className="text-sm leading-6 text-slate-600 md:col-span-2 dark:text-slate-300"
+          >
+            Karat 管理员可查看所有用户的考试场次、报告和题库健康度，创建并复制公开分享链接。此角色不含撤销分享、审批额度和修改题库的权限。
+            {isSuperuser === "true" && "超级管理员已有全部权限，关闭此角色不影响其访问。"}
+          </p>
 
           <div className="mt-2 flex items-center justify-end gap-3 md:col-span-2">
             <button

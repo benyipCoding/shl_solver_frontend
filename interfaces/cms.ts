@@ -75,6 +75,7 @@ export interface AdminSessionUser {
   email: string;
   is_staff: boolean;
   is_superuser: boolean;
+  is_karat_admin?: boolean;
   can_use_karat_autopilot?: boolean;
 }
 
@@ -86,6 +87,7 @@ export interface AdminUserSummary {
   is_active: boolean;
   is_staff: boolean;
   is_superuser: boolean;
+  is_karat_admin: boolean;
   can_use_karat_autopilot: boolean;
   total_token_count: number;
   free_credits: number;
@@ -158,6 +160,7 @@ export interface UserFilters {
   isActive: FilterBoolean;
   isStaff: FilterBoolean;
   isSuperuser: FilterBoolean;
+  isKaratAdmin: FilterBoolean;
   canUseKaratAutopilot: FilterBoolean;
   startAt: string;
   endAt: string;
@@ -202,6 +205,7 @@ export interface AdminUserUpdateRequest {
   is_active?: boolean | null;
   is_staff?: boolean | null;
   is_superuser?: boolean | null;
+  is_karat_admin?: boolean;
   can_use_karat_autopilot?: boolean | null;
 }
 

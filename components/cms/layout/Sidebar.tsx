@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { CMS_TABS } from "../config";
+import { useCmsAccess } from "./AuthGuard";
 
 export const CMS_NAV = [
   { href: "/cms", label: "工作概览", icon: LayoutDashboard },
@@ -30,6 +31,10 @@ export default function Sidebar({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const { isSuperuser } = useCmsAccess();
+  const items = isSuperuser
+    ? CMS_NAV
+    : CMS_NAV.filter((item) => item.href === "/cms/karat");
   return (
     <aside
       className={`${mobile ? "flex w-full" : "sticky top-0 hidden w-60 xl:w-64 lg:flex"} h-dvh shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900`}
@@ -61,7 +66,7 @@ export default function Sidebar({
         <p className="mb-3 px-3 text-[11px] font-medium tracking-widest text-slate-400">
           工作空间
         </p>
-        {CMS_NAV.map((item, index) => {
+        {items.map((item, index) => {
           const active =
             pathname === item.href ||
             (item.href !== "/cms" && pathname.startsWith(item.href + "/"));

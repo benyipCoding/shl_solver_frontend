@@ -32,7 +32,7 @@ import {
   formatNumber,
   getActiveStatus,
   getAmountTone,
-  getUserRole,
+  getUserRoles,
 } from "./format";
 import type { DEFAULT_CMS_FILTERS } from "./list-data";
 import TableHeaderCell, {
@@ -144,7 +144,8 @@ const number = (value: number) => (
 );
 const badge = (value: { label: string; className: string }) => (
   <span
-    className={`inline-flex rounded-md border px-2 py-0.5 text-xs ${value.className}`}
+    key={value.label}
+    className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-xs ${value.className}`}
   >
     {value.label}
   </span>
@@ -159,7 +160,8 @@ function buildColumns(
     const roleFilterActive =
       filters.isActive !== "all" ||
       filters.isStaff !== "all" ||
-      filters.isSuperuser !== "all";
+      filters.isSuperuser !== "all" ||
+      filters.isKaratAdmin !== "all";
     return [
       {
         key: "user",
@@ -177,6 +179,7 @@ function buildColumns(
             isActive: "all",
             isStaff: "all",
             isSuperuser: "all",
+            isKaratAdmin: "all",
           }),
         renderFilter: () => (
           <div className="space-y-2.5">
@@ -227,6 +230,22 @@ function buildColumns(
                 <option value="all">全部</option>
                 <option value="true">仅超级管理员</option>
                 <option value="false">排除超级管理员</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-xs text-slate-500 dark:text-slate-400">
+              <span>Karat 管理员</span>
+              <select
+                className={popoverInputClassName}
+                value={filters.isKaratAdmin}
+                onChange={(event) =>
+                  onFiltersChange({
+                    isKaratAdmin: event.target.value as UserFilters["isKaratAdmin"],
+                  })
+                }
+              >
+                <option value="all">全部</option>
+                <option value="true">仅 Karat 管理员</option>
+                <option value="false">排除 Karat 管理员</option>
               </select>
             </label>
           </div>
@@ -659,9 +678,9 @@ export default function AdminTable(props: AdminTableProps) {
         {
           label: "状态 / 角色",
           value: (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex max-w-48 flex-wrap gap-1.5">
               {badge(getActiveStatus(user.is_active))}
-              {badge(getUserRole(user))}
+              {getUserRoles(user).map(badge)}
             </div>
           ),
         },
