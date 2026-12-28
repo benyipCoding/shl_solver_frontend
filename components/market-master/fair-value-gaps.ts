@@ -1,3 +1,5 @@
+import { backtestBarEnd } from "./backtest-timeframe";
+
 export type FairValueGapDirection = "bullish" | "bearish";
 
 export type FairValueGapCandle = {
@@ -29,6 +31,25 @@ export type FairValueGapZone = {
   mitigated: boolean;
   /** Gap size divided by local ATR (0 when ATR is zero/unavailable). */
   atrRatio: number;
+  /** True when this zone comes from a frozen cross-timeframe snapshot. */
+  frozen?: boolean;
+  /** Source timeframe label (e.g. "H1") when frozen. */
+  sourceTimeframe?: string;
+};
+
+export type FrozenFairValueGapRecord = FairValueGapZone & {
+  frozen: true;
+  sourceTimeframe: string;
+  /** Exclusive Unix timestamp when C3 finished closing on the source timeframe. */
+  confirmEndTime: number;
+  /** Mitigation timestamp already reached at freeze time, or null if open when frozen. */
+  initialMitigatedTime: number | null;
+};
+
+export type FrozenFairValueGapSnapshot = {
+  timeframe: string;
+  timeframeSeconds: number;
+  zones: FrozenFairValueGapRecord[];
 };
 
 export type FairValueGapOptions = {
@@ -75,6 +96,30 @@ export function resolveVisibleFairValueGapBounds(
   const visibleEnd = Math.max(visibleStart, Math.min(safeRevealed, rawEnd));
   return { visibleStart, visibleEnd };
 }
+
+const firstIndexAtOrAfter = (
+  candles: readonly { time: number }[],
+  limit: number,
+  targetTime: number
+): number => {
+  let lo = 0;
+  let hi = limit;
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (candles[mid].time < targetTime) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
+const findExactTimeIndex = (
+  candles: readonly { time: number }[],
+  limit: number,
+  targetTime: number
+): number => {
+  const idx = firstIndexAtOrAfter(candles, limit, targetTime);
+  return idx < limit && candles[idx].time === targetTime ? idx : -1;
+};
 
 /**
  * Detects 3-candle Fair Value Gaps (C1, C2, C3) inside [visibleStart, visibleEnd).
@@ -233,6 +278,135 @@ export function detectVisibleFairValueGaps(
   return zones;
 }
 
+/**
+ * Captures currently detected FVG zones into an immutable cross-timeframe snapshot.
+ * Records C3's exclusive close boundary (`confirmEndTime`) so constituent lower-timeframe
+ * candles inside C1..C3 never falsely trigger mitigation after switching timeframes.
+ */
+export function createFrozenFairValueGapSnapshot(
+  zones: readonly FairValueGapZone[],
+  timeframe: string,
+  timeframeSeconds: number,
+  sourceCandles: readonly { time: number }[] = [],
+  revealedCount = sourceCandles.length
+): FrozenFairValueGapSnapshot {
+  const safeSeconds = Math.max(60, Math.floor(Number(timeframeSeconds) || 3600));
+  const limit = Math.max(0, Math.min(sourceCandles.length, Math.floor(revealedCount)));
+
+  const records: FrozenFairValueGapRecord[] = zones.map((zone) => {
+    const confirmIdx = findExactTimeIndex(sourceCandles, limit, zone.confirmTime);
+    const nextOpen =
+      confirmIdx >= 0 && confirmIdx + 1 < limit
+        ? sourceCandles[confirmIdx + 1]?.time
+        : undefined;
+    const confirmEndTime = backtestBarEnd(zone.confirmTime, safeSeconds, nextOpen);
+    return {
+      ...zone,
+      frozen: true,
+      sourceTimeframe: timeframe,
+      confirmEndTime,
+      initialMitigatedTime: zone.mitigated ? zone.mitigatedTime : null,
+    };
+  });
+
+  return {
+    timeframe,
+    timeframeSeconds: safeSeconds,
+    zones: records,
+  };
+}
+
+/**
+ * Evaluates frozen FVG zones against the active timeframe's candles up to `evaluationEnd`:
+ * - Zones unmitigated when frozen remain open until a subsequent candle (`time >= confirmEndTime`)
+ *   fully penetrates the opposite boundary, dynamically truncating at that candle.
+ * - Zones already mitigated when frozen refine their truncation timestamp to the exact finer-timeframe
+ *   candle when available, falling back to `initialMitigatedTime` if older bars are paged out.
+ */
+export function evaluateFrozenFairValueGaps(
+  snapshot: FrozenFairValueGapSnapshot | null,
+  candles: readonly FairValueGapCandle[],
+  evaluationEnd: number
+): FairValueGapZone[] {
+  if (!snapshot || !snapshot.zones.length) return [];
+  const end = Number.isFinite(evaluationEnd)
+    ? Math.max(0, Math.min(candles.length, Math.floor(evaluationEnd)))
+    : 0;
+
+  return snapshot.zones.map((record) => {
+    let mitigatedTime: number | null = null;
+
+    if (end > 0) {
+      const scanStart = firstIndexAtOrAfter(candles, end, record.confirmEndTime);
+      for (let j = scanStart; j < end; j += 1) {
+        const bar = candles[j];
+        if (!bar || !Number.isFinite(bar.time)) continue;
+        const filled =
+          record.direction === "bullish"
+            ? Number.isFinite(bar.low) && bar.low <= record.lower
+            : Number.isFinite(bar.high) && bar.high >= record.upper;
+        if (filled) {
+          mitigatedTime = bar.time;
+          break;
+        }
+      }
+
+      // If history between confirmEndTime and initialMitigatedTime is paged out on a finer
+      // timeframe, preserve the known mitigation once the evaluated range reaches it.
+      if (
+        mitigatedTime === null &&
+        record.initialMitigatedTime !== null &&
+        candles[0].time > record.confirmEndTime &&
+        candles[end - 1].time >= record.initialMitigatedTime
+      ) {
+        mitigatedTime = record.initialMitigatedTime;
+      }
+    } else if (record.initialMitigatedTime !== null) {
+      mitigatedTime = record.initialMitigatedTime;
+    }
+
+    return {
+      id: record.id,
+      direction: record.direction,
+      startTime: record.startTime,
+      impulseTime: record.impulseTime,
+      confirmTime: record.confirmTime,
+      mitigatedTime,
+      lower: record.lower,
+      upper: record.upper,
+      ce: record.ce,
+      mitigated: mitigatedTime !== null,
+      atrRatio: record.atrRatio,
+      frozen: true,
+      sourceTimeframe: record.sourceTimeframe,
+    };
+  });
+}
+
+/**
+ * Merges frozen HTF zones and live current-timeframe zones into one render list.
+ * Deduplicates matching zone IDs when viewing the same timeframe that was frozen.
+ */
+export function mergeFairValueGapLayers(
+  frozenZones: readonly FairValueGapZone[],
+  liveZones: readonly FairValueGapZone[],
+  currentTimeframe: string
+): FairValueGapZone[] {
+  if (!frozenZones.length) return [...liveZones];
+  if (!liveZones.length) return [...frozenZones];
+
+  const frozenIds = new Set(
+    frozenZones
+      .filter((zone) => zone.sourceTimeframe === currentTimeframe)
+      .map((zone) => zone.id)
+  );
+  if (!frozenIds.size) return [...frozenZones, ...liveZones];
+  return [
+    ...frozenZones,
+    ...liveZones.filter((zone) => !frozenIds.has(zone.id)),
+  ];
+}
+
 export function areFairValueGapZonesEqual(
   left: readonly FairValueGapZone[],
   right: readonly FairValueGapZone[]
@@ -250,7 +424,9 @@ export function areFairValueGapZonesEqual(
       a.lower !== b.lower ||
       a.upper !== b.upper ||
       a.ce !== b.ce ||
-      a.mitigated !== b.mitigated
+      a.mitigated !== b.mitigated ||
+      Boolean(a.frozen) !== Boolean(b.frozen) ||
+      (a.sourceTimeframe ?? "") !== (b.sourceTimeframe ?? "")
     ) {
       return false;
     }

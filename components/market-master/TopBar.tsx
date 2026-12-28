@@ -38,6 +38,7 @@ import {
   CalendarDays,
   DatabaseZap,
   SquareSplitVertical,
+  Snowflake,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ChartLocatePopover } from "@/components/market-master/ChartLocatePopover";
@@ -93,6 +94,8 @@ export const TopBar = ({
   onToggleFairValueGaps,
   isFairValueGapsEnabled = false,
   fairValueGapCount = 0,
+  onToggleFreezeFairValueGaps,
+  frozenFairValueGapInfo = null,
   clearLines,
   isBacktestMode,
   setIsBacktestMode,
@@ -686,11 +689,49 @@ export const TopBar = ({
                   : "text-teal-300 hover:bg-gray-700"
               }`}
               title={isFairValueGapsEnabled
-                ? "点击关闭并移除所有 FVG 区间；激活期间随可视范围自动更新，清空画线不影响这些区间"
-                : "点击在可视范围 K 线内自动识别并绘制 FVG（公平价值缺口）及 CE 中轴虚线"}
+                ? "点击关闭当前周期实时 FVG（已冻结的跨周期 FVG 不受影响）；清空画线不影响这些区间"
+                : "点击在可视范围 K 线内自动识别并绘制当前周期 FVG（公平价值缺口）及 CE 中轴虚线"}
             >
               <SquareSplitVertical size={18} />
               <span>FVG{fairValueGapCount ? ` ${fairValueGapCount}` : ""}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleFreezeFairValueGaps}
+              disabled={
+                !frozenFairValueGapInfo &&
+                (!isFairValueGapsEnabled ||
+                  fairValueGapCount === 0 ||
+                  isDataLoading ||
+                  isHistoryLoading ||
+                  Boolean(dataError) ||
+                  totalCandles === 0)
+              }
+              aria-label={
+                frozenFairValueGapInfo
+                  ? `解除冻结 ${frozenFairValueGapInfo.timeframe} FVG`
+                  : "冻结当前 FVG"
+              }
+              aria-pressed={Boolean(frozenFairValueGapInfo)}
+              className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+                frozenFairValueGapInfo
+                  ? "border border-cyan-400/40 bg-cyan-500/20 text-cyan-100"
+                  : "text-cyan-300 hover:bg-gray-700"
+              }`}
+              title={
+                frozenFairValueGapInfo
+                  ? `已冻结 ${frozenFairValueGapInfo.timeframe} 周期的 ${frozenFairValueGapInfo.count} 个 FVG 区间（切换周期仍保留，未回补区间随后续 K 线动态截断）；再次点击解除冻结并移除`
+                  : isFairValueGapsEnabled && fairValueGapCount > 0
+                    ? `冻结当前 ${timeframe} 可视区内的 ${fairValueGapCount} 个 FVG，切换至其他周期后依然保留显示`
+                    : "请先开启 FVG 且当前可视区内存在 FVG 区间，再点击冻结以跨周期保留"
+              }
+            >
+              <Snowflake size={15} />
+              <span>
+                {frozenFairValueGapInfo
+                  ? `冻结 ${frozenFairValueGapInfo.timeframe}·${frozenFairValueGapInfo.count}`
+                  : "冻结"}
+              </span>
             </button>
             {canUseAutomaticDraw ? (
               <>

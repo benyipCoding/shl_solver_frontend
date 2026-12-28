@@ -528,6 +528,9 @@ export function MarketMasterPage() {
     candles: fullDataRef.current,
     revealedCount: isBacktestModeRef.current ? currentIndexRef.current : fullDataRef.current.length,
     window: chartWindowRef.current,
+    timeframe: timeframeRef.current,
+    timeframeSeconds: timeframeSeconds(timeframeRef.current),
+    isBacktestMode: isBacktestModeRef.current,
     suppressed: Boolean(
       automaticRunRef.current?.suppress ||
       isDataLoadingRef.current ||
@@ -537,9 +540,12 @@ export function MarketMasterPage() {
   const {
     isFairValueGapsEnabled,
     fairValueGapCount,
+    frozenFairValueGapInfo,
     toggleFairValueGaps,
+    toggleFreezeFairValueGaps,
     updateFairValueGaps,
     clearFairValueGaps,
+    resetLiveFairValueGaps,
     resetFairValueGaps,
   } = useFairValueGaps({ chartRef, seriesRef, source: getFairValueGapSource });
   const getRevealedCandleSource = useCallback(() => ({ candles: fullDataRef.current, count: currentIndexRef.current }), []);
@@ -1001,8 +1007,15 @@ export function MarketMasterPage() {
 
   useEffect(() => {
     resetSupportResistance();
+  }, [symbol, timeframe, isBacktestMode, isReplayMode, marketDataEpoch, resetSupportResistance]);
+
+  useEffect(() => {
     resetFairValueGaps();
-  }, [symbol, timeframe, isBacktestMode, isReplayMode, marketDataEpoch, resetSupportResistance, resetFairValueGaps]);
+  }, [symbol, isBacktestMode, isReplayMode, marketDataEpoch, resetFairValueGaps]);
+
+  useEffect(() => {
+    resetLiveFairValueGaps();
+  }, [timeframe, resetLiveFairValueGaps]);
 
   const handleToggleSupportResistance = useCallback(() => {
     if (!isSupportResistanceEnabled && (isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
@@ -1013,6 +1026,11 @@ export function MarketMasterPage() {
     if (!isFairValueGapsEnabled && (isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
     toggleFairValueGaps();
   }, [isFairValueGapsEnabled, isDataLoading, isHistoryLoading, dataError, toggleFairValueGaps]);
+
+  const handleToggleFreezeFairValueGaps = useCallback(() => {
+    if (!frozenFairValueGapInfo && (!isFairValueGapsEnabled || fairValueGapCount === 0 || isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
+    toggleFreezeFairValueGaps();
+  }, [frozenFairValueGapInfo, isFairValueGapsEnabled, fairValueGapCount, isDataLoading, isHistoryLoading, dataError, toggleFreezeFairValueGaps]);
 
   useEffect(() => {
     const minMove = 1 / Math.pow(10, priceDecimals);
@@ -6550,6 +6568,8 @@ export function MarketMasterPage() {
         onToggleFairValueGaps={handleToggleFairValueGaps}
         isFairValueGapsEnabled={isFairValueGapsEnabled}
         fairValueGapCount={fairValueGapCount}
+        onToggleFreezeFairValueGaps={handleToggleFreezeFairValueGaps}
+        frozenFairValueGapInfo={frozenFairValueGapInfo}
         clearLines={clearManualLines}
         isBacktestMode={isBacktestMode}
         setIsBacktestMode={(enabled: boolean) => {

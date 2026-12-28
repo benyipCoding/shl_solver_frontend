@@ -26,12 +26,18 @@ function loadModule(relativePath, dependencies = {}) {
   return target.exports;
 }
 
-const fvgModule = loadModule("./fair-value-gaps.ts");
+const backtestTimeframeModule = loadModule("./backtest-timeframe.ts");
+const fvgModule = loadModule("./fair-value-gaps.ts", {
+  "./backtest-timeframe": backtestTimeframeModule,
+});
 const {
   FVG_COLORS,
   DEFAULT_FVG_MIN_GAP_ATR_RATIO,
   resolveVisibleFairValueGapBounds,
   detectVisibleFairValueGaps,
+  createFrozenFairValueGapSnapshot,
+  evaluateFrozenFairValueGaps,
+  mergeFairValueGapLayers,
   areFairValueGapZonesEqual,
 } = fvgModule;
 const { FairValueGapsPrimitive } = loadModule("./fair-value-gaps-primitive.ts", {
@@ -351,4 +357,160 @@ test("real market fixture yields valid CE midpoints and chronologically valid mi
       assert.equal(zone.mitigatedTime, null);
     }
   }
+});
+
+test("frozen H1 FVG survives switch to m15, ignores constituent formation bars, and dynamically truncates on subsequent m15 fill", () => {
+  const h1 = (hour, open, high, low, close) =>
+    bar(hour * 3600, open, high, low, close);
+  // H1 bullish FVG formed across 09:00 (C1), 10:00 (C2), 11:00 (C3): gap [2640, 2648], CE = 2644
+  const h1Candles = [
+    h1(9, 2635, 2640, 2634, 2639),
+    h1(10, 2639, 2652, 2638, 2650),
+    h1(11, 2650, 2654, 2648, 2652),
+    h1(12, 2652, 2655, 2649, 2653), // still unmitigated when frozen at 12:00 H1
+  ];
+
+  const h1Zones = detectVisibleFairValueGaps(h1Candles, 0, h1Candles.length, {
+    minGapAtrRatio: 0,
+  });
+  assert.equal(h1Zones.length, 1);
+  assert.equal(h1Zones[0].mitigated, false);
+
+  const snapshot = createFrozenFairValueGapSnapshot(
+    h1Zones,
+    "H1",
+    3600,
+    h1Candles,
+    h1Candles.length
+  );
+  assert.equal(snapshot.timeframe, "H1");
+  assert.equal(snapshot.zones[0].confirmEndTime, 12 * 3600);
+
+  // Switch to m15: constituent bars inside 10:00..11:45 dipped to 2638 (<= 2640) while forming C2!
+  // They must NOT falsely mitigate the H1 FVG.
+  const m15 = (hour, minute, open, high, low, close) =>
+    bar(hour * 3600 + minute * 60, open, high, low, close);
+  const m15Candles = [
+    m15(10, 0, 2639, 2642, 2638, 2641),  // inside C2 (low 2638 <= 2640, before confirmEndTime 12:00)
+    m15(10, 15, 2641, 2652, 2641, 2650),
+    m15(11, 45, 2651, 2654, 2648, 2652), // last constituent bar of C3
+    m15(12, 0, 2652, 2653, 2644, 2647),  // dips to CE (2644) -> partial touch, still open!
+    m15(12, 15, 2647, 2650, 2640.5, 2649), // dips near lower (2640.5) -> still open!
+    m15(12, 30, 2649, 2649, 2639.8, 2642), // fully penetrates lower=2640 at 12:30!
+    m15(12, 45, 2642, 2645, 2635, 2637), // later deeper bar must not overwrite 12:30
+  ];
+
+  // Before 12:30 is revealed (up to index 5 -> 12:15): remains open on m15
+  const openOnM15 = evaluateFrozenFairValueGaps(snapshot, m15Candles, 5);
+  assert.equal(openOnM15.length, 1);
+  assert.equal(openOnM15[0].frozen, true);
+  assert.equal(openOnM15[0].sourceTimeframe, "H1");
+  assert.equal(openOnM15[0].mitigated, false);
+  assert.equal(openOnM15[0].mitigatedTime, null);
+
+  // Once 12:30 is revealed: dynamically truncates at 12:30 m15 bar
+  const filledOnM15 = evaluateFrozenFairValueGaps(snapshot, m15Candles, m15Candles.length);
+  assert.equal(filledOnM15[0].mitigated, true);
+  assert.equal(filledOnM15[0].mitigatedTime, 12 * 3600 + 30 * 60);
+});
+
+test("mergeFairValueGapLayers deduplicates on source timeframe and overlays both layers on finer timeframe", () => {
+  const baseZone = {
+    id: "fvg_bullish_100_300",
+    direction: "bullish",
+    startTime: 100,
+    impulseTime: 200,
+    confirmTime: 300,
+    mitigatedTime: null,
+    lower: 2640,
+    upper: 2648,
+    ce: 2644,
+    mitigated: false,
+    atrRatio: 1.5,
+  };
+  const frozenH1 = [{ ...baseZone, frozen: true, sourceTimeframe: "H1" }];
+  const liveH1 = [baseZone, { ...baseZone, id: "fvg_bearish_500_700", direction: "bearish" }];
+  const liveM15 = [{ ...baseZone, id: "fvg_bullish_315_345", lower: 2642, upper: 2645, ce: 2643.5 }];
+
+  // Viewing H1: duplicate ID is removed so the frozen zone is not painted twice
+  const onH1 = mergeFairValueGapLayers(frozenH1, liveH1, "H1");
+  assert.equal(onH1.length, 2);
+  assert.equal(onH1[0].frozen, true);
+  assert.equal(onH1[1].id, "fvg_bearish_500_700");
+
+  // Viewing m15: both frozen H1 zone and live m15 zone render simultaneously
+  const onM15 = mergeFairValueGapLayers(frozenH1, liveM15, "m15");
+  assert.equal(onM15.length, 2);
+  assert.equal(onM15[0].sourceTimeframe, "H1");
+  assert.equal(onM15[1].id, "fvg_bullish_315_345");
+  assert.equal(Boolean(onM15[1].frozen), false);
+});
+
+test("primitive projects cross-timeframe timestamps via windowCandles and renders frozen timeframe badges", () => {
+  const frozenZone = {
+    id: "fvg_bullish_915_945",
+    direction: "bullish",
+    startTime: 9 * 3600 + 15 * 60, // 09:15 (between H1 bars 09:00 and 10:00)
+    impulseTime: 9 * 3600 + 30 * 60,
+    confirmTime: 9 * 3600 + 45 * 60,
+    mitigatedTime: null,
+    lower: 2640,
+    upper: 2650,
+    ce: 2645,
+    mitigated: false,
+    atrRatio: 1.4,
+    frozen: true,
+    sourceTimeframe: "m15",
+  };
+  const h1WindowBars = [{ time: 9 * 3600 }, { time: 10 * 3600 }, { time: 11 * 3600 }];
+  const xByTime = { [9 * 3600]: 140, [10 * 3600]: 220, [11 * 3600]: 300 };
+
+  const primitive = new FairValueGapsPrimitive();
+  primitive.attached({
+    chart: {
+      timeScale: () => ({
+        timeToCoordinate: (t) => xByTime[t] ?? null,
+        getVisibleRange: () => ({ from: 9 * 3600, to: 11 * 3600 }),
+      }),
+    },
+    series: { priceToCoordinate: (p) => (2700 - p) * 4 },
+    requestUpdate() {},
+  });
+  primitive.setZones([frozenZone], h1WindowBars);
+
+  const rects = [];
+  const texts = [];
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    globalAlpha: 1,
+    lineWidth: 1,
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    save() {},
+    restore() {},
+    setLineDash() {},
+    fillRect(x, y, w, h) { rects.push({ x, y, w, h }); },
+    strokeRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    measureText(text) { return { width: text.length * 6 }; },
+    fillText(text) { texts.push(text); },
+  };
+  const target = {
+    useMediaCoordinateSpace: (cb) => cb({ context: ctx, mediaSize: { width: 800, height: 600 } }),
+  };
+
+  primitive.paneViews()[0].renderer().draw(target);
+  assert.equal(rects.length, 1);
+  // 09:15 snapped cleanly to 09:00 H1 bar at x=140 and extended to right edge 800
+  assert.equal(rects[0].x, 140);
+  assert.equal(rects[0].w, 660);
+
+  primitive.paneViews()[1].renderer().draw(target);
+  assert.ok(texts.includes("❄ m15 FVG ↑"));
+  assert.ok(texts.includes("m15 CE"));
 });
