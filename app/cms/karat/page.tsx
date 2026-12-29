@@ -195,7 +195,7 @@ export default function KaratAdminCmsPage() {
   const Cell = cards ? KaratCardField : "td";
   const panelClass = cards
     ? ""
-    : "overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900";
+    : "overflow-clip rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900";
 
   const [mainTab, setMainTab] = useState<"overview" | "sessions" | "bank">(
     "overview"
@@ -221,7 +221,7 @@ export default function KaratAdminCmsPage() {
 
   // Sessions state
   const sessionsPanel = useRef<HTMLDivElement>(null);
-  const scrollAfterPaging = useRef(false);
+  const scrollAfterLoad = useRef(false);
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
@@ -495,16 +495,28 @@ export default function KaratAdminCmsPage() {
   };
 
   const changePage = (next: number) => {
-    scrollAfterPaging.current = true;
+    scrollAfterLoad.current = true;
     setPage(next);
   };
 
   useLayoutEffect(() => {
-    if (loadingSessions || !scrollAfterPaging.current) return;
-    scrollAfterPaging.current = false;
-    // The short loading placeholder can temporarily collapse the list on phones.
-    sessionsPanel.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [loadingSessions, page]);
+    const panel = sessionsPanel.current;
+    if (!panel) {
+      scrollAfterLoad.current = false;
+      return;
+    }
+    // A pinned header can trigger a server-side sort or filter far down the list.
+    // Remember the position before the loading placeholder is replaced.
+    if (loadingSessions) {
+      if (!cards && panel.getBoundingClientRect().top < parseFloat(getComputedStyle(panel).scrollMarginTop)) {
+        scrollAfterLoad.current = true;
+      }
+      return;
+    }
+    if (!scrollAfterLoad.current) return;
+    scrollAfterLoad.current = false;
+    panel.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [cards, loadingSessions, page]);
 
   const resetSessionFilters = (scope = defaultSpmFilter) => {
     setPage(1);
@@ -1699,7 +1711,10 @@ export default function KaratAdminCmsPage() {
           </KaratFilters>
 
           {/* Sessions Table */}
-          <div ref={sessionsPanel} className={`scroll-mt-20 ${panelClass}`}>
+          <div
+            ref={sessionsPanel}
+            className={`scroll-mt-20 ${panelClass} ${loadingSessions && !cards ? "min-h-[calc(100dvh-4rem)]" : ""}`}
+          >
             {loadingSessions ? (
               <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />

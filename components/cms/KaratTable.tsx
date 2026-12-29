@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ListFilter, Search } from "lucide-react";
 import type { SortState } from "./table-utils";
 
@@ -63,8 +63,10 @@ interface KaratTableProps<T extends string> {
 export default function KaratTable<T extends string>({
   cards, header, label, variant, sort, fields, ascendingFields = [], onSort, resetKey, children,
 }: KaratTableProps<T>) {
+  const root = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLTableElement>(null);
+  const pageScroll = !cards && (variant === "sessions" || variant === "bank");
   const [limit, setLimit] = useState(0);
   const [left, setLeft] = useState(0);
 
@@ -80,17 +82,60 @@ export default function KaratTable<T extends string>({
     return () => observer.disconnect();
   }, [cards]);
 
-  // Keep the columns in view when changing pages, filters or sort order.
-  useEffect(() => {
-    if (viewport.current) viewport.current.scrollTop = 0;
-  }, [resetKey, sort.sortBy, sort.sortOrder]);
+  // Horizontal overflow makes sticky cells relative to the viewport div. Move
+  // the original header with the page so it keeps its column widths and filters.
+  useLayoutEffect(() => {
+    const container = root.current;
+    const grid = table.current;
+    const head = grid?.tHead;
+    if (!pageScroll || !container || !grid || !head) return;
+
+    let inset = 0;
+    let maxOffset = 0;
+    const pinHeader = () => {
+      const offset = Math.min(maxOffset, Math.max(0, inset - container.getBoundingClientRect().top));
+      head.style.transform = `translateY(${offset}px)`;
+    };
+    const measure = () => {
+      inset = parseFloat(getComputedStyle(container).scrollMarginTop);
+      maxOffset = grid.offsetHeight - head.offsetHeight;
+      pinHeader();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    observer.observe(head);
+    // Expanding the filters or maintenance panel can move the whole table.
+    const insights = container.closest(".karat-insights");
+    if (insights) observer.observe(insights);
+    // Move the filter buttons before TableHeaderCell measures them for its popover.
+    window.addEventListener("scroll", pinHeader, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", pinHeader, true);
+      head.style.removeProperty("transform");
+    };
+  }, [pageScroll]);
+
+  // The bank sorts and filters in place. Sessions restore their position
+  // after the server response, when this table has been mounted again.
+  useLayoutEffect(() => {
+    const container = root.current;
+    if (pageScroll && variant === "bank" && container) {
+      if (container.getBoundingClientRect().top < parseFloat(getComputedStyle(container).scrollMarginTop)) {
+        container.scrollIntoView({ block: "start", behavior: "instant" });
+      }
+    } else if (!pageScroll && viewport.current) {
+      viewport.current.scrollTop = 0;
+    }
+  }, [variant, pageScroll, resetKey, sort.sortBy, sort.sortOrder]);
 
   const descending = sort.sortOrder === "desc";
   const arrowClass = "grid size-8 place-items-center rounded-lg text-teal-700 hover:bg-teal-50 disabled:opacity-30 dark:text-teal-300 dark:hover:bg-slate-800";
   return (
-    <div className="karat-table" data-table={variant}>
+    <div ref={root} className="karat-table" data-table={variant}>
       {!cards && limit > 0 && (
-        <div className="flex items-center gap-2 border-b border-slate-200 px-2 py-1 dark:border-slate-800">
+        <div className="karat-scroll-tools flex items-center gap-2 border-b border-slate-200 px-2 py-1 dark:border-slate-800">
           <button
             type="button"
             className={arrowClass}

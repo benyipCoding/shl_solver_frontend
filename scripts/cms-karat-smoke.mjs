@@ -195,6 +195,34 @@ async function checkCards(list, expected) {
   )), "cards must stack vertically and contain their content");
 }
 
+async function checkPageScroll(page, table) {
+  const viewport = table.locator(".karat-viewport");
+  await table.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  const start = await page.evaluate(() => window.scrollY);
+  const box = await viewport.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 120);
+  await page.mouse.wheel(0, 560);
+  await page.waitForFunction((y) => window.scrollY > y + 500, start);
+  assert.ok(await viewport.evaluate((el) =>
+    el.scrollHeight <= el.clientHeight + 1 && el.scrollTop === 0
+  ), "the page should be the only vertical scroll area");
+
+  const nav = await page.locator("[data-cms-shell] header").first().boundingBox();
+  const controls = table.locator(".karat-scroll-tools");
+  const tools = await controls.count() ? await controls.boundingBox() : null;
+  const header = await table.locator("thead th").first().boundingBox();
+  if (tools) assert.ok(Math.abs(tools.y - nav.y - nav.height) < 1, "slider should stay below navigation");
+  assert.ok(Math.abs(header.y - nav.y - nav.height - (tools?.height || 0)) < 1,
+    "column headers should stay below navigation and slider");
+}
+
+async function checkFirstResult(table) {
+  const header = await table.locator("thead th").first().boundingBox();
+  const row = await table.locator("tbody tr").first().boundingBox();
+  assert.ok(row.y >= header.y + header.height - 1 && row.y < 200,
+    "the first result should be visible below the column headers");
+}
+
 async function checkPhone({ page, main, button, resize, shot, device, engine }) {
   const { width, height } = device.screen;
   const sessionsList = main.locator('[data-table="sessions"]');
@@ -239,7 +267,10 @@ async function checkPhone({ page, main, button, resize, shot, device, engine }) 
   await firstSet.getByRole("button", { name: "启用" }).waitFor();
   await shot(engine + "-bank-portrait");
   await page.evaluate(() => window.scrollTo(0, 0));
+  // A previous visit can briefly show cached cards before the refresh starts.
+  const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/karat/sessions"));
   await button("场次明细").tap();
+  await refreshed;
   await checkCards(sessionsList, 20);
 }
 
@@ -496,22 +527,36 @@ async function main() {
     assert.ok(Math.abs((await position(row.locator("td").first())) - identity) < 1);
     assert.ok(Math.abs((await position(row.locator("td").last())) - action) < 1);
     await shot("desktop-shifted");
-    await viewport.evaluate((el) => el.scrollTo(0, 420));
+    await checkPageScroll(page, sessionsTable);
+    await shot("desktop-sessions-scrolled");
+    await slider.press("Home");
     await page.waitForFunction(() => document.querySelector('.karat-scrollbar').value === "0");
-    const header = await sessionsTable.locator("thead th").first().boundingBox();
-    assert.ok(Math.abs(header.y - (await viewport.boundingBox()).y) < 1);
     await button("筛选 题目").click();
-    await page.getByText("筛选题目与考试配置").waitFor();
+    const filter = page.getByRole("dialog", { name: "筛选题目与考试配置" });
+    await filter.waitFor();
+    await page.evaluate(() => window.scrollBy({ top: 440, behavior: "instant" }));
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const trigger = await button("筛选 题目").boundingBox();
+    const popover = await filter.boundingBox();
+    assert.ok(popover.y >= trigger.y + trigger.height && popover.y < trigger.y + trigger.height + 16,
+      "the open filter should follow its pinned column");
     await page.keyboard.press("Escape");
     await button("下一页").click();
     await row.getByText("林晓 21").waitFor();
-    assert.equal(await viewport.evaluate((el) => el.scrollTop), 0);
+    await checkFirstResult(sessionsTable);
     await button("上一页").click();
     await row.getByText("林晓 1", { exact: true }).waitFor();
     await resize(1920, 1080);
     assert.ok((await main.boundingBox()).width > 1280);
     await resize(2560, 1080);
     assert.equal(await slider.count(), 0);
+    await checkPageScroll(page, sessionsTable);
+    await resize(1280, 480);
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await button("筛选 题目").click();
+    await page.getByRole("dialog", { name: "筛选题目与考试配置" }).getByLabel("岗位方向").selectOption("data");
+    await row.getByText("林晓 1", { exact: true }).waitFor();
+    await checkFirstResult(sessionsTable);
     await resize(1024, 768);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot("compact-desktop");
@@ -566,10 +611,15 @@ async function main() {
     await resize(390);
     await shot("mobile-bank");
     await resize(1280);
+    await checkPageScroll(page, bank);
     await bank.getByRole("slider").press("End");
     assert.ok(await bank.locator(".karat-viewport").evaluate((el) =>
-      el.scrollLeft > 0 && el.scrollTop === 0 && el.scrollHeight > el.clientHeight));
+      el.scrollLeft > 0 && el.scrollTop === 0));
     await shot("desktop-bank");
+    await bank.getByRole("button", { name: /按题组名称排序/ }).click();
+    await bank.locator('th[aria-sort="ascending"]').waitFor();
+    await checkFirstResult(bank);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     const panel = main.locator("details").filter({ hasText: "AI 题库检查与修复" });
     await panel.locator("summary").click();
     await button("开始检查").click();

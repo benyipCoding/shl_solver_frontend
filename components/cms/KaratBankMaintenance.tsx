@@ -163,7 +163,7 @@ export default function KaratBankMaintenance({
             {task.error && <p role="alert" className="text-rose-600 dark:text-rose-300">{task.error}</p>}
             {running && <progress aria-label="任务进度" className="block h-1.5 w-full accent-teal-600" max={total || 1} value={done} />}
             {items.length === 0 && !running && <p>暂无需要检查的 AI 题组。</p>}
-            <ul className="max-h-[min(48dvh,26rem)] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+            <ul className="divide-y divide-slate-100 max-md:max-h-[min(48dvh,26rem)] max-md:overflow-y-auto dark:divide-slate-800">
               {items.map((item) => {
                 const selectable = task.status === "COMPLETED" && isCandidate(item);
                 const passed = item.state === "healthy" || item.state === "repaired";

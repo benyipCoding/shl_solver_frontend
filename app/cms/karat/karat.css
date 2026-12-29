@@ -35,9 +35,12 @@
   }
 
   .karat-viewport {
-    overflow: auto;
-    max-height: max(14rem, 100dvh - 13rem);
+    overflow-x: auto;
     scrollbar-color: var(--color-slate-400) var(--header);
+  }
+
+  .karat-table:is([data-table="domains"], [data-table="learners"]) .karat-viewport {
+    max-height: max(14rem, 100dvh - 13rem);
   }
 
   .karat-scrollbar {
@@ -124,8 +127,26 @@
   }
 
   .karat-table:is([data-table="sessions"], [data-table="bank"]) {
+    /* Match the sticky CMS header (h-16). */
+    --table-top: 4rem;
+    scroll-margin-top: var(--table-top);
+
+    .karat-scroll-tools {
+      position: sticky;
+      top: var(--table-top);
+      z-index: 3;
+      background: var(--surface);
+    }
+
     .karat-viewport {
       scroll-padding-left: var(--identity);
+      /* The pinned slider already provides the horizontal scrollbar. */
+      scrollbar-width: none;
+    }
+
+    thead {
+      position: relative;
+      z-index: 2;
     }
 
     :is(th, td):first-child:not([colspan]) {
