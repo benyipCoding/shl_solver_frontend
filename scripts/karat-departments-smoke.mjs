@@ -12,7 +12,7 @@ const manager = { ...admin, is_superuser: false, is_karat_admin: true };
 const learner = { ...manager, is_karat_admin: false };
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 
-async function checkAccess(browser, user, mobile) {
+async function checkAccess(browser, user, mobile, theme = "light") {
   const context = await browser.newContext({
     ...(mobile || { viewport: { width: 1440, height: 900 } }),
     serviceWorkers: "block",
@@ -25,10 +25,10 @@ async function checkAccess(browser, user, mobile) {
   const errors = [];
   try {
     // The cached role may be stale. Only /user/me grants access to this page.
-    await context.addInitScript((cached) => {
+    await context.addInitScript(({ cached, theme }) => {
       localStorage.setItem("user_info", JSON.stringify(cached));
-      localStorage.setItem("theme", "light");
-    }, admin);
+      localStorage.setItem("theme", theme);
+    }, { cached: admin, theme });
     await context.route("**/*", (route) => {
       const request = route.request();
       const { origin, pathname } = new URL(request.url());
@@ -72,7 +72,7 @@ async function checkAccess(browser, user, mobile) {
     page.setDefaultTimeout(15000);
     await page.goto(url.href);
     if (user.is_superuser) {
-      await checkCrud(page, requests, mobile);
+      await checkCrud(page, requests, mobile, theme);
     } else {
       const destination = user.is_karat_admin ? "/cms/karat" : "/";
       await page.waitForURL(new URL(destination, url).href);
@@ -86,7 +86,27 @@ async function checkAccess(browser, user, mobile) {
   }
 }
 
-async function checkCrud(page, requests, mobile) {
+async function checkFocusedField(field, theme) {
+  await field.focus();
+  const contrast = await field.evaluate((input) => {
+    // Convert Tailwind's OKLCH colors to sRGB before comparing luminance.
+    const ctx = document.createElement("canvas").getContext("2d");
+    const luminance = (color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (byte) => {
+        const s = byte / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const style = getComputedStyle(input);
+    return (luminance(style.color) + 0.05) / (luminance(style.backgroundColor) + 0.05);
+  });
+  assert.ok((theme === "dark" ? contrast : 1 / contrast) >= 4.5, `Unreadable focused field in ${theme} mode: ${field}`);
+}
+
+async function checkCrud(page, requests, mobile, theme) {
   const main = page.locator("#cms-main");
   const table = main.locator('table[aria-label="Karat 部门与公司"]');
   const rows = table.locator("tbody tr");
@@ -96,6 +116,7 @@ async function checkCrud(page, requests, mobile) {
   if (!mobile) await page.getByRole("link", { name: "Karat 部门管理" }).waitFor();
   const search = main.getByRole("searchbox");
   await search.fill("不存在的公司");
+  await checkFocusedField(search, theme);
   await main.getByText("没有匹配的部门记录。").waitFor();
   await button(main, "新增部门 / 公司").click();
   const create = page.getByRole("dialog", { name: "新增部门或公司" });
@@ -106,6 +127,9 @@ async function checkCrud(page, requests, mobile) {
   await create.getByLabel(/公司名称/).fill(" 公司甲 ");
   await create.getByLabel(/备注说明/).fill(initial.description);
   await create.getByRole("spinbutton").fill(String(initial.sort_order));
+  for (const field of await create.locator('input:not([type="checkbox"])').all()) {
+    await checkFocusedField(field, theme);
+  }
   await button(create, "立即创建").click();
   await row(initial.name).waitFor();
   assert.equal(await search.inputValue(), "");
@@ -117,6 +141,7 @@ async function checkCrud(page, requests, mobile) {
   assert.equal(await edit.getByLabel(/备注说明/).inputValue(), initial.description);
   const renamed = "示例研发部-" + "ExampleTeam".repeat(6);
   await edit.getByLabel(/公司名称/).fill(renamed);
+  await checkFocusedField(edit.getByLabel(/公司名称/), theme);
   await button(edit, "保存修改").click();
   const current = row(renamed);
   await current.waitFor();
@@ -161,11 +186,12 @@ const browser = engine === "webkit" ? await webkit.launch() :
   await chromium.launch({ channel: process.env.CMS_BROWSER || (engine ? undefined : "msedge") });
 try {
   await checkAccess(browser, admin);
+  await checkAccess(browser, admin, undefined, "dark");
   const phone = devices[engine === "webkit" ? "iPhone 13" : "Pixel 7"];
-  await checkAccess(browser, admin, { ...phone, viewport: { width: 360, height: 800 } });
+  await checkAccess(browser, admin, { ...phone, viewport: { width: 360, height: 800 } }, "dark");
   await checkAccess(browser, manager);
   await checkAccess(browser, learner);
-  console.log("Karat department CRUD, desktop and mobile layout, manager and learner redirects passed");
+  console.log("Karat department CRUD, focused input contrast, desktop and mobile layout, manager and learner redirects passed");
 } finally {
   await browser.close();
 }

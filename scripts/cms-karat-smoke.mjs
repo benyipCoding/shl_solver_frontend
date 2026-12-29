@@ -321,6 +321,7 @@ async function checkKaratAdmin(browser, url, device) {
     await main.getByRole("button", { name: /额度重置/ }).waitFor();
     assert.equal(await main.getByRole("link", { name: "管理部门" }).count(), 0);
     assert.deepEqual(scope.at(-1), ["overview", "mine", "all"]);
+    await main.getByRole("button", { name: "我的考生", exact: true, pressed: true }).waitFor();
     await main.getByRole("button", { name: "查找全部考生" }).waitFor();
     await main.getByRole("button", { name: /场次明细/ }).first().click();
     const rows = main.locator('[data-table="sessions"]');
@@ -346,7 +347,7 @@ async function checkKaratAdmin(browser, url, device) {
     await edit.getByLabel("真实姓名（选填）").fill("张晓");
     await edit.getByLabel("工号（选填）").fill("A-010");
     await edit.getByLabel("公司 / 部门（选填）").selectOption("7");
-    await edit.getByRole("button", { name: "设为我的下属" }).click();
+    await edit.getByRole("button", { name: "设为我的考生" }).click();
     assert.equal(await edit.getByLabel("直属上级 SPM（选填）").inputValue(), "1");
     assert.ok(await edit.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     await edit.getByRole("button", { name: "保存更新" }).click();

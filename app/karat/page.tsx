@@ -141,7 +141,7 @@ function LobbyProfileButton() {
   );
   const buttonLabel = hasProfile
     ? ["考生资料", profile?.real_name].filter(Boolean).join(" · ")
-    : "考生资料 / 关联上级（选填）";
+    : "考生资料 / 关联SPM（选填）";
   const summary = [
     profile?.real_name,
     profile?.employee_id,
@@ -153,13 +153,13 @@ function LobbyProfileButton() {
     <>
       <KaratTooltip
         placement="bottom"
-        title="考生资料与直属上级（SPM）"
-        content={summary || "可选填姓名、工号、手机号、公司或部门，并关联直属上级。"}
+        title="考生资料与关联SPM"
+        content={summary || "可选填姓名、工号、手机号、公司或部门，并关联SPM（直属上级）。"}
         maxWidthClass="max-w-[min(90vw,290px)] wrap-anywhere"
       >
         <button
           type="button"
-          aria-label="编辑考生资料与关联直属上级（选填）"
+          aria-label="编辑考生资料与关联SPM（选填）"
           aria-haspopup="dialog"
           onClick={() => setOpen(true)}
           className={`relative flex items-center gap-1.5 rounded-full border px-2 py-1.5 text-sm font-medium transition sm:px-3 sm:py-1 ${

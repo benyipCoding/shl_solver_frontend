@@ -754,7 +754,7 @@ export default function KaratAdminCmsPage() {
             <div className="inline-flex max-w-full rounded-xl max-sm:w-full border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
               {(
                 [
-                  { key: "mine", label: "我的下属" },
+                  { key: "mine", label: "我的考生" },
                   { key: "all", label: "全部考生" },
                   { key: "unassigned", label: "未关联 SPM" },
                 ] as const
@@ -795,7 +795,7 @@ export default function KaratAdminCmsPage() {
               <option value="">按指定 SPM 查看团队</option>
               {(filterOptions?.spms || []).map((spm) => (
                 <option key={spm.user_id} value={String(spm.user_id)}>
-                  {spm.display_name}（下属 {spm.subordinate_count} 人）
+                  {spm.display_name}（{spm.subordinate_count} 名考生）
                 </option>
               ))}
             </select>
@@ -884,7 +884,7 @@ export default function KaratAdminCmsPage() {
             <div className="space-y-6">
               {spmFilter === "mine" && myTeam?.subordinate_count === 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-600/20 bg-teal-500/5 p-4 text-sm">
-                  <p>还没有考生关联您。找到考生后，打开“资料”，选择“设为我的下属”并保存。</p>
+                  <p>还没有考生关联您。找到考生后，打开“资料”，选择“设为我的考生”并保存。</p>
                   <button
                     type="button"
                     className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800"

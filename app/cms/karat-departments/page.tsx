@@ -25,6 +25,8 @@ import { formatDateTime } from "@/components/cms/format";
 import type { KaratAdminDepartmentItem } from "@/interfaces/karatAdmin";
 
 const endpoint = "/api/admin/karat/departments";
+const inputClass =
+  "h-10 w-full rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-900 outline-none focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-teal-400 dark:focus:bg-slate-800";
 
 async function readDepartmentResponse<T>(response: Response, fallback: string): Promise<T> {
   const payload = await response.json().catch(() => null);
@@ -241,7 +243,7 @@ export default function KaratDepartmentsCmsPage() {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="搜索部门、公司或备注"
-            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-10 text-sm outline-none focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+            className={`${inputClass} pr-3 pl-10`}
           />
         </div>
         <span className="text-sm text-slate-500">
@@ -421,7 +423,7 @@ export default function KaratDepartmentsCmsPage() {
                 disabled={saving}
                 defaultValue={editing?.name ?? ""}
                 placeholder="公司 A 或 公司 A 研发部"
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+                className={`${inputClass} px-3`}
               />
             </label>
 
@@ -436,7 +438,7 @@ export default function KaratDepartmentsCmsPage() {
                 disabled={saving}
                 defaultValue={editing?.description ?? ""}
                 placeholder="2026 年备考专项批次"
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+                className={`${inputClass} px-3`}
               />
             </label>
 
@@ -453,7 +455,7 @@ export default function KaratDepartmentsCmsPage() {
                   step={1}
                   disabled={saving}
                   defaultValue={editing?.sort_order ?? 0}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+                  className={`${inputClass} px-3`}
                 />
               </label>
 

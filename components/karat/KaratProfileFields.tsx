@@ -117,7 +117,7 @@ export default function KaratProfileFields({
               }}
               className="rounded-lg border border-teal-500/40 bg-teal-500/10 px-2.5 py-1 text-sm font-semibold text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
             >
-              设为我的下属
+              设为我的考生
             </button>
           )}
           {options.length > 6 && (

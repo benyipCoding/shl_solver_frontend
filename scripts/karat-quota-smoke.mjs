@@ -113,7 +113,8 @@ try {
   assert.ok(await button("开始全中文模拟").isEnabled());
   assert.ok(await button("Redo").isEnabled());
   // A slow optional profile must not block the lobby or open the editor.
-  const profileButton = button("编辑考生资料与关联直属上级（选填）");
+  const profileButton = button("编辑考生资料与关联SPM（选填）");
+  assert.ok((await profileButton.textContent()).includes("考生资料 / 关联SPM（选填）"));
   const editor = page.getByRole("dialog", { name: "Karat 考生资料" });
   assert.equal(await editor.count(), 0);
   assert.ok(await profileButton.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth));
