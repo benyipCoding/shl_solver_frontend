@@ -593,11 +593,21 @@ export default function KaratSessionInspectorDrawer({
                         {s.phase} · P{s.unlocked_part}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/60">
-                      <p className="text-sm text-slate-500">AI 响应延迟</p>
+                    <div
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
+                      title={
+                        s.latency_is_legacy
+                          ? "历史旧口径：统计了 STT 转写 + AI 多句全量 TTS 合成完的整轮总耗时"
+                          : "AI 首句语音/字幕首响延迟（TTFA，用户说完后听到 AI 开口第一句的等待时间）"
+                      }
+                    >
+                      <p className="text-sm text-slate-500">
+                        {s.latency_is_legacy ? "整轮耗时 (旧口径)" : "AI 首响延迟"}
+                      </p>
                       <p
                         className={`mt-1 text-base font-bold tabular-nums ${
-                          (s.avg_latency_ms || 0) >= 5000
+                          (s.avg_latency_ms || 0) >=
+                          (s.latency_is_legacy ? 15000 : 5000)
                             ? "text-rose-600 dark:text-rose-400"
                             : ""
                         }`}
@@ -863,7 +873,30 @@ export default function KaratSessionInspectorDrawer({
                     </p>
                   ) : (
                     detail.transcript.map((t) => {
-                      const slow = t.role === "interviewer" && t.latency_ms >= 4000;
+                      const slow =
+                        t.role === "interviewer" &&
+                        t.latency_ms >= (t.latency_is_legacy ? 15000 : 5000);
+                      const timingTooltipParts: string[] = [];
+                      if (t.role === "interviewer" && t.latency_ms > 0) {
+                        if (t.latency_is_legacy) {
+                          timingTooltipParts.push(
+                            `历史旧口径整轮总耗时: ${t.latency_ms}ms（含 STT + 多句 TTS 全量合成）`
+                          );
+                        } else {
+                          if (t.first_audio_ms) {
+                            timingTooltipParts.push(`首句语音(TTFA): ${t.first_audio_ms}ms`);
+                          }
+                          if (t.first_text_ms) {
+                            timingTooltipParts.push(`首句字幕: ${t.first_text_ms}ms`);
+                          }
+                          if (t.stt_ms && t.stt_ms > 0) {
+                            timingTooltipParts.push(`候选人STT转写: ${t.stt_ms}ms`);
+                          }
+                          if (t.total_stream_ms) {
+                            timingTooltipParts.push(`全句流式合成完: ${t.total_stream_ms}ms`);
+                          }
+                        }
+                      }
                       const isAuditPeek = t.role === "ai_assist_audit";
                       const isAiTurn = Boolean(t.ai_assisted) || isAuditPeek;
                       const qLabel = aiQualityLabel(t.ai_assist_quality);
@@ -920,16 +953,21 @@ export default function KaratSessionInspectorDrawer({
                               )}
                             </div>
 
-                            <div className="flex items-center gap-2.5 font-mono">
+                            <div className="flex flex-wrap items-center gap-2 font-mono">
                               {t.latency_ms > 0 && (
                                 <span
+                                  title={timingTooltipParts.join(" · ") || undefined}
                                   className={`rounded px-2 py-0.5 ${
                                     slow
                                       ? "bg-rose-500/15 font-bold text-rose-600 dark:text-rose-300"
                                       : "bg-slate-200/60 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                                   }`}
                                 >
+                                  {t.latency_is_legacy ? "整轮 " : "首响 "}
                                   {t.latency_ms}ms
+                                  {!t.latency_is_legacy && t.first_text_ms
+                                    ? ` (字幕 ${t.first_text_ms}ms)`
+                                    : ""}
                                 </span>
                               )}
                               <span className="flex items-center gap-1">

@@ -121,6 +121,7 @@ export interface KaratAdminOverview {
   redo_avg_delta: number | null;
   avg_latency_ms: number | null;
   p95_latency_ms: number | null;
+  latency_is_legacy?: boolean;
   debrief_adopted_sessions: number;
   debrief_adoption_rate: number;
   debrief_chat_messages_total: number;
@@ -181,6 +182,7 @@ export interface KaratAdminSessionItem {
   code_run_count: number;
   avg_latency_ms: number | null;
   max_latency_ms: number | null;
+  latency_is_legacy?: boolean;
   duration_used_seconds: number;
   karat_recommendation: string | null;
   overall_score: number | null;
@@ -214,6 +216,11 @@ export interface KaratAdminTranscriptTurn {
   hint_level: number;
   elapsed_seconds: number;
   latency_ms: number;
+  latency_is_legacy?: boolean;
+  first_text_ms?: number | null;
+  first_audio_ms?: number | null;
+  stt_ms?: number | null;
+  total_stream_ms?: number | null;
   token_count: number;
   ctrl_action: string | null;
   ai_assisted?: boolean;

@@ -826,10 +826,19 @@ export default function KaratAdminCmsPage() {
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <div
+                  className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                  title={
+                    overview.latency_is_legacy
+                      ? "当前时间窗口内均为历史旧口径数据（统计了 STT 转写 + AI 多句全量 TTS 合成完的总耗时）。产生新考场次后将自动切换为 AI 首句首响延迟（TTFA）统计。"
+                      : "统计用户说完话（STT 转写完成）后，到 AI 面试官首句语音/文本返回给浏览器的真实首响延迟（TTFA）。"
+                  }
+                >
                   <div className="flex items-center justify-between text-slate-400">
                     <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                      AI 语音响应延迟
+                      {overview.latency_is_legacy
+                        ? "整轮耗时 (历史旧口径)"
+                        : "AI 语音首响延迟"}
                     </span>
                     <Gauge size={17} className="text-amber-500" />
                   </div>
@@ -843,6 +852,7 @@ export default function KaratAdminCmsPage() {
                     {overview.p95_latency_ms != null
                       ? `${(overview.p95_latency_ms / 1000).toFixed(1)}s`
                       : "—"}
+                    {overview.latency_is_legacy ? " · 新场次按首响计" : ""}
                   </p>
                 </div>
 
@@ -905,7 +915,7 @@ export default function KaratAdminCmsPage() {
                       onClick={() => jumpToFilteredSessions({ anomaly: true })}
                       className="rounded-lg border border-amber-500/30 bg-white px-3 py-1.5 font-medium hover:bg-amber-100/60 dark:bg-slate-900 dark:hover:bg-amber-950/40"
                     >
-                      高延迟（≥5s）：
+                      高首响延迟（≥5s）：
                       <strong className="ml-1 text-amber-700 dark:text-amber-300">
                         {overview.high_latency_sessions}
                       </strong>
@@ -1934,13 +1944,22 @@ export default function KaratAdminCmsPage() {
                           )}
                         </Cell>
                         <Cell data-label="体验指标" data-wide className="px-4 py-3 font-mono text-sm">
-                          <div>
-                            延迟{" "}
+                          <div
+                            title={
+                              item.latency_is_legacy
+                                ? "历史旧口径：统计了候选人 STT 转写 + AI 整段多句 TTS 全量合成完的总耗时（非首响延迟）"
+                                : "AI 首句语音/字幕首响延迟（TTFA，不含后续句子后台并行合成耗时）"
+                            }
+                          >
+                            {item.latency_is_legacy ? "整轮 " : "首响 "}
                             <span
                               className={
-                                (item.avg_latency_ms || 0) >= 5000
+                                (item.avg_latency_ms || 0) >=
+                                (item.latency_is_legacy ? 15000 : 5000)
                                   ? "font-bold text-rose-600 dark:text-rose-400"
-                                  : ""
+                                  : item.latency_is_legacy
+                                    ? "text-slate-500 dark:text-slate-400"
+                                    : ""
                               }
                             >
                               {item.avg_latency_ms != null
