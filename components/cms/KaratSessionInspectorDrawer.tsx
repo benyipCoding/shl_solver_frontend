@@ -24,11 +24,12 @@ import {
   Sparkles,
   Terminal,
   TrendingUp,
+  UserCog,
   X,
   XCircle,
 } from "lucide-react";
 
-import { KaratAdminSessionDetail } from "@/interfaces/karatAdmin";
+import type { KaratAdminLearnerIdentity, KaratAdminSessionDetail } from "@/interfaces/karatAdmin";
 import { formatDateTime, formatNumber } from "@/components/cms/format";
 
 interface Props {
@@ -41,8 +42,9 @@ interface Props {
   onExportReport?: (
     sessionUid: string,
     format: "pdf" | "md",
-    candidateMeta?: { name?: string; email?: string }
+    candidate: KaratAdminLearnerIdentity
   ) => Promise<void> | void;
+  onEditProfile?: (userId: number) => void;
   shareBusyUid?: string | null;
   exportBusyUid?: string | null;
 }
@@ -168,6 +170,7 @@ export default function KaratSessionInspectorDrawer({
   onEnableOrCopyShare,
   onRevokeShare,
   onExportReport,
+  onEditProfile,
   shareBusyUid,
   exportBusyUid,
 }: Props) {
@@ -307,17 +310,52 @@ export default function KaratSessionInspectorDrawer({
               })}
             </div>
             <h3 className="text-lg font-bold md:truncate">
-              {s ? `${s.username} · ${s.question_title}` : "加载场次详情..."}
+              {s
+                ? `${s.real_name || s.username}${
+                    s.employee_id ? ` (${s.employee_id})` : ""
+                  } · ${s.question_title}`
+                : "加载场次详情..."}
             </h3>
             {s && (
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                {s.email} · {s.domain.toUpperCase()} / {s.level.toUpperCase()} /{" "}
-                {s.language.toUpperCase()} ·{" "}
-                {s.interview_language === "zh" ? "全中文模拟" : "全英文模拟"} ·{" "}
-                {s.mode === "exam" ? "全真无字幕" : "训练模式"} ·{" "}
-                {s.coding_style === "debug_modify" ? "已有代码排错改造" : "从零实现"} · UID:{" "}
-                <span className="font-mono">{s.session_uid.slice(0, 8)}</span>
-              </p>
+              <div className="space-y-1 text-sm text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-2">
+                  {s.department_name && (
+                    <span className="rounded bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
+                      {s.department_name}
+                    </span>
+                  )}
+                  <span className="rounded bg-teal-500/15 px-2 py-0.5 font-medium text-teal-700 dark:text-teal-300">
+                    SPM：{s.spm_display_name || "未关联"}
+                  </span>
+                  {s.phone && (
+                    <span className="font-mono text-slate-600 dark:text-slate-300">
+                      手机：{s.phone}
+                    </span>
+                  )}
+                  {onEditProfile && (
+                    <button
+                      type="button"
+                      onClick={() => onEditProfile(s.user_id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-500/35 bg-teal-500/10 px-2.5 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                    >
+                      <UserCog size={14} />
+                      编辑考生资料
+                    </button>
+                  )}
+                </div>
+                <p>
+                  {s.real_name ? `@${s.username} · ` : ""}
+                  {s.email} · {s.domain.toUpperCase()} / {s.level.toUpperCase()}{" "}
+                  / {s.language.toUpperCase()} ·{" "}
+                  {s.interview_language === "zh" ? "全中文模拟" : "全英文模拟"}{" "}
+                  · {s.mode === "exam" ? "全真无字幕" : "训练模式"} ·{" "}
+                  {s.coding_style === "debug_modify"
+                    ? "已有代码排错改造"
+                    : "从零实现"}{" "}
+                  · UID:{" "}
+                  <span className="font-mono">{s.session_uid.slice(0, 8)}</span>
+                </p>
+              </div>
             )}
             {s && ev && (
               <div className="flex flex-wrap items-center gap-2 pt-2 max-md:[&>*]:min-h-11">
@@ -382,10 +420,7 @@ export default function KaratSessionInspectorDrawer({
                       type="button"
                       disabled={exportBusyUid === s.session_uid}
                       onClick={() =>
-                        void onExportReport(s.session_uid, "pdf", {
-                          name: s.username,
-                          email: s.email,
-                        })
+                        void onExportReport(s.session_uid, "pdf", s)
                       }
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
@@ -400,10 +435,7 @@ export default function KaratSessionInspectorDrawer({
                       type="button"
                       disabled={exportBusyUid === s.session_uid}
                       onClick={() =>
-                        void onExportReport(s.session_uid, "md", {
-                          name: s.username,
-                          email: s.email,
-                        })
+                        void onExportReport(s.session_uid, "md", s)
                       }
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >

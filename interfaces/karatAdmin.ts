@@ -1,10 +1,15 @@
 import { PaginationMeta } from "@/interfaces/cms";
+import { KaratSpmOption, KaratUserProfileData } from "@/interfaces/karat";
 
 export interface KaratQuotaResetRequest {
   id: number;
   user_id: number;
   username: string;
   email: string;
+  real_name?: string | null;
+  employee_id?: string | null;
+  department_name?: string | null;
+  spm_display_name?: string | null;
   quota_date: string;
   sessions_today: number;
   status: "pending" | "approved" | "rejected" | "expired";
@@ -51,10 +56,20 @@ export interface KaratDailyPoint {
   avg_score: number | null;
 }
 
-export interface KaratTopLearnerItem {
+export interface KaratAdminLearnerIdentity {
   user_id: number;
   username: string;
   email: string;
+  real_name?: string | null;
+  phone?: string | null;
+  employee_id?: string | null;
+  department_id?: number | null;
+  department_name?: string | null;
+  spm_user_id?: number | null;
+  spm_display_name?: string | null;
+}
+
+export interface KaratTopLearnerItem extends KaratAdminLearnerIdentity {
   total_sessions: number;
   completed_sessions: number;
   best_score: number | null;
@@ -66,9 +81,8 @@ export interface KaratTopLearnerItem {
   last_active_at: string | null;
 }
 
-export interface KaratRecentCoachQuestionItem {
+export interface KaratRecentCoachQuestionItem extends KaratAdminLearnerIdentity {
   session_uid: string;
-  username: string;
   domain: string;
   question_title: string;
   question: string;
@@ -147,11 +161,8 @@ export interface KaratAdminOverview {
   recent_coach_questions: KaratRecentCoachQuestionItem[];
 }
 
-export interface KaratAdminSessionItem {
+export interface KaratAdminSessionItem extends KaratAdminLearnerIdentity {
   session_uid: string;
-  user_id: number;
-  username: string;
-  email: string;
   question_set_id: number;
   question_title: string;
   domain: string;
@@ -365,4 +376,38 @@ export interface KaratAdminQuestionSetItem {
   avg_hints: number | null;
   avg_unlocked_part: number | null;
   created_at: string | null;
+}
+
+export interface KaratAdminDepartmentItem {
+  id: number;
+  name: string;
+  description?: string | null;
+  sort_order: number;
+  is_active: boolean;
+  member_count: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface KaratAdminSpmFilterOption {
+  user_id: number;
+  display_name: string;
+  username: string;
+  real_name?: string | null;
+  employee_id?: string | null;
+  department_name?: string | null;
+  subordinate_count: number;
+  is_karat_admin: boolean;
+}
+
+export interface KaratAdminFilterOptionsResponse {
+  current_admin: KaratUserProfileData;
+  spms: KaratAdminSpmFilterOption[];
+  departments: KaratAdminDepartmentItem[];
+}
+
+export interface KaratAdminProfileModalResponse {
+  profile: KaratUserProfileData;
+  departments: KaratAdminDepartmentItem[];
+  spms: KaratSpmOption[];
 }

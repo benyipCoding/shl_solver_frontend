@@ -440,3 +440,47 @@ export interface KaratAdminAutopilotResponse {
   explanation: string;
   tokens_used: number;
 }
+
+export interface KaratDepartmentOption {
+  id: number;
+  name: string;
+  is_active?: boolean;
+}
+
+export interface KaratSpmOption {
+  user_id: number;
+  display_name: string;
+  username: string;
+  real_name?: string | null;
+  employee_id?: string | null;
+  department_name?: string | null;
+}
+
+export interface KaratUserProfileData {
+  user_id: number;
+  username: string;
+  email: string;
+  is_karat_admin?: boolean;
+  is_superuser?: boolean;
+  real_name?: string | null;
+  phone?: string | null;
+  employee_id?: string | null;
+  department_id?: number | null;
+  department_name?: string | null;
+  spm_user_id?: number | null;
+  spm_display_name?: string | null;
+}
+
+export interface KaratUserProfileUpdatePayload {
+  real_name?: string | null;
+  phone?: string | null;
+  employee_id?: string | null;
+  department_id?: number | null;
+  spm_user_id?: number | null;
+}
+
+export interface KaratProfileOverviewResponse {
+  profile: KaratUserProfileData;
+  departments: KaratDepartmentOption[];
+  spms: KaratSpmOption[];
+}

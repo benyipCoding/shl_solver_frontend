@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "@/components/cms/CmsLink";
 import toast from "react-hot-toast";
 import {
   Activity,
@@ -8,6 +9,7 @@ import {
   Award,
   BookOpen,
   Bot,
+  Building2,
   CheckCircle2,
   Clock,
   Download,
@@ -24,12 +26,14 @@ import {
   Share2,
   Sparkles,
   TrendingUp,
+  UserCog,
   Users,
 } from "lucide-react";
 
 import { useFetch } from "@/context/FetchContext";
 import { useCmsAccess } from "@/components/cms/layout/AuthGuard";
 import PageHeading from "@/components/cms/PageHeading";
+import KaratAdminProfileModal from "@/components/cms/KaratAdminProfileModal";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
 import KaratBankMaintenance from "@/components/cms/KaratBankMaintenance";
@@ -52,6 +56,8 @@ import {
   KaratShareStatus,
 } from "@/interfaces/karat";
 import {
+  KaratAdminFilterOptionsResponse,
+  KaratAdminLearnerIdentity,
   KaratAdminOverview,
   KaratAdminQuestionSetItem,
   KaratAdminSessionDetail,
@@ -106,9 +112,84 @@ function fmtDurationMin(sec: number): string {
   return `${m}m${s}s`;
 }
 
+function LearnerIdentity({
+  learner, onEdit,
+}: {
+  learner: KaratAdminLearnerIdentity;
+  onEdit: (userId: number) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-semibold">{learner.real_name || learner.username}</span>
+        {learner.employee_id && (
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">
+            {learner.employee_id}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => onEdit(learner.user_id)}
+          title="维护考生姓名、工号、部门与 SPM 归属"
+          className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-sm text-slate-600 hover:border-teal-500 hover:text-teal-700 dark:border-slate-700 dark:text-slate-300"
+        >
+          <UserCog size={13} />资料
+        </button>
+      </div>
+      <div className="text-sm text-teal-700 dark:text-teal-300">
+        {learner.department_name && `${learner.department_name} · `}
+        SPM：{learner.spm_display_name || "未关联"}
+      </div>
+      <div className="text-sm text-slate-500 dark:text-slate-400">
+        {[learner.phone, learner.real_name && `@${learner.username}`, learner.email].filter(Boolean).join(" · ")}
+      </div>
+    </div>
+  );
+}
+
+// A slower response for another team must never overwrite the current selection.
+function useInsightsData<T>(path: string | null, refresh: number, fallback: string) {
+  const { customFetch } = useFetch();
+  const [data, setData] = useState<T | null>(null);
+  const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async () => {
+      setLoadedPath(null);
+      setError("");
+      try {
+        const res = await customFetch(path, { cache: "no-store", signal }, true);
+        const payload = await res.json();
+        if (signal.aborted) return;
+        if (!res.ok || payload?.code !== 200 || payload.data == null) {
+          throw new Error(payload?.message || payload?.error || fallback);
+        }
+        setData(payload.data);
+      } catch (error) {
+        if (!signal.aborted) {
+          setData(null);
+          const message = error instanceof Error ? error.message : fallback;
+          setError(message);
+          toast.error(message);
+        }
+      } finally {
+        if (!signal.aborted) setLoadedPath(path);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [customFetch, fallback, path, refresh]);
+  const loading = !!path && loadedPath !== path;
+  return { data: loading ? null : data, setData, loading, error: loading ? "" : error };
+}
+
 export default function KaratAdminCmsPage() {
   const { customFetch } = useFetch();
-  const { isSuperuser } = useCmsAccess();
+  const { userId: currentAdminId, isSuperuser, isKaratAdmin } = useCmsAccess();
+  const defaultSpmFilter = isSuperuser ? "all" : "mine";
   const cards = useKaratCards();
   const Row = cards ? "li" : "tr";
   const Cell = cards ? KaratCardField : "td";
@@ -120,11 +201,15 @@ export default function KaratAdminCmsPage() {
     "overview"
   );
   const [days, setDays] = useState<number | "all">(30);
-  const [quotaRefresh, setQuotaRefresh] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [spmFilter, setSpmFilter] = useState<string>(defaultSpmFilter);
+  const [departmentFilter, setDepartmentFilter] = useState<string>("all");
+  const [editingProfileUserId, setEditingProfileUserId] = useState<
+    number | null
+  >(null);
 
   // Overview state
-  const [overview, setOverview] = useState<KaratAdminOverview | null>(null);
-  const [loadingOverview, setLoadingOverview] = useState(true);
   const [domainSort, setDomainSort] = useState<
     SortState<"sessions" | "completion_rate" | "avg_score" | "avg_hints">
   >({ sortBy: "", sortOrder: "desc" });
@@ -136,9 +221,7 @@ export default function KaratAdminCmsPage() {
 
   // Sessions state
   const sessionsPanel = useRef<HTMLDivElement>(null);
-  const [sessionsData, setSessionsData] =
-    useState<KaratAdminSessionListResponse | null>(null);
-  const [loadingSessions, setLoadingSessions] = useState(false);
+  const scrollAfterPaging = useRef(false);
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
@@ -184,82 +267,44 @@ export default function KaratAdminCmsPage() {
   >({ sortBy: "", sortOrder: "desc" });
 
   // Inspector drawer state
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerLoading, setDrawerLoading] = useState(false);
-  const [drawerDetail, setDrawerDetail] =
-    useState<KaratAdminSessionDetail | null>(null);
-  const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [inspectedUid, openSessionInspector] = useState<string | null>(null);
+  const {
+    data: drawerDetail, setData: setDrawerDetail, loading: drawerLoading, error: drawerError,
+  } = useInsightsData<KaratAdminSessionDetail>(
+    inspectedUid ? `/api/admin/karat/sessions/${encodeURIComponent(inspectedUid)}` : null,
+    0, "无法加载场次回放详情",
+  );
   const [shareBusyUid, setShareBusyUid] = useState<string | null>(null);
   const [exportBusyUid, setExportBusyUid] = useState<string | null>(null);
 
-  const loadOverview = useCallback(async () => {
-    setLoadingOverview(true);
-    try {
-      const qs = days === "all" ? "" : `?days=${days}`;
-      const res = await customFetch(`/api/admin/karat/overview${qs}`, {}, true);
-      const payload = await res.json();
-      if (!res.ok || (payload?.code && payload.code !== 200)) {
-        toast.error(payload?.message || payload?.error || "加载概览失败");
-        return;
-      }
-      setOverview(payload.data ?? payload);
-    } catch {
-      toast.error("加载 Karat 运营概览失败");
-    } finally {
-      setLoadingOverview(false);
-    }
-  }, [customFetch, days]);
-
-  const loadSessions = useCallback(async () => {
-    setLoadingSessions(true);
-    try {
-      const params = new URLSearchParams();
-      params.set("page", String(page));
-      params.set("page_size", "20");
-      if (days !== "all") params.set("days", String(days));
-      if (keyword.trim()) params.set("keyword", keyword.trim());
-      if (domainFilter) params.set("domain", domainFilter);
-      if (langFilter) params.set("interview_language", langFilter);
-      if (modeFilter) params.set("mode", modeFilter);
-      if (redoFilter) params.set("is_redo", redoFilter);
-      if (phaseFilter) params.set("phase", phaseFilter);
-      if (recFilter) params.set("recommendation", recFilter);
-      if (anomalyOnly) params.set("anomaly_only", "true");
-      if (sessionSort.sortBy) {
-        params.set("sort_by", sessionSort.sortBy);
-        params.set("sort_order", sessionSort.sortOrder);
-      }
-
-      const res = await customFetch(
-        `/api/admin/karat/sessions?${params.toString()}`,
-        {},
-        true
-      );
-      const payload = await res.json();
-      if (!res.ok || (payload?.code && payload.code !== 200)) {
-        toast.error(payload?.message || payload?.error || "加载场次列表失败");
-        return;
-      }
-      setSessionsData(payload.data ?? payload);
-    } catch {
-      toast.error("加载 Karat 场次列表失败");
-    } finally {
-      setLoadingSessions(false);
-    }
-  }, [
-    anomalyOnly,
-    customFetch,
-    days,
-    domainFilter,
-    keyword,
-    langFilter,
-    modeFilter,
-    page,
-    phaseFilter,
-    recFilter,
-    redoFilter,
-    sessionSort,
-  ]);
+  const scope = new URLSearchParams({ spm_filter: spmFilter, department_filter: departmentFilter });
+  if (days !== "all") scope.set("days", String(days));
+  const sessionParams = new URLSearchParams(scope);
+  sessionParams.set("page", String(page));
+  sessionParams.set("page_size", "20");
+  if (keyword.trim()) sessionParams.set("keyword", keyword.trim());
+  if (domainFilter) sessionParams.set("domain", domainFilter);
+  if (langFilter) sessionParams.set("interview_language", langFilter);
+  if (modeFilter) sessionParams.set("mode", modeFilter);
+  if (redoFilter) sessionParams.set("is_redo", redoFilter);
+  if (phaseFilter) sessionParams.set("phase", phaseFilter);
+  if (recFilter) sessionParams.set("recommendation", recFilter);
+  if (anomalyOnly) sessionParams.set("anomaly_only", "true");
+  if (sessionSort.sortBy) {
+    sessionParams.set("sort_by", sessionSort.sortBy);
+    sessionParams.set("sort_order", sessionSort.sortOrder);
+  }
+  const { data: filterOptions } = useInsightsData<KaratAdminFilterOptionsResponse>(
+    "/api/admin/karat/filter-options", refreshKey, "加载 SPM 和部门列表失败，请刷新重试。",
+  );
+  const { data: overview, loading: loadingOverview } = useInsightsData<KaratAdminOverview>(
+    `/api/admin/karat/overview?${scope}`, refreshKey, "加载 Karat 运营概览失败",
+  );
+  const { data: sessionsData, setData: setSessionsData, loading: loadingSessions } =
+    useInsightsData<KaratAdminSessionListResponse>(
+      mainTab === "sessions" ? `/api/admin/karat/sessions?${sessionParams}` : null,
+      refreshKey, "加载 Karat 场次列表失败",
+    );
 
   const loadQuestionBank = useCallback(async () => {
     setLoadingBank(true);
@@ -279,45 +324,8 @@ export default function KaratAdminCmsPage() {
   }, [customFetch]);
 
   useEffect(() => {
-    void loadOverview();
-  }, [loadOverview]);
-
-  useEffect(() => {
-    if (mainTab === "sessions") {
-      void loadSessions();
-    } else if (mainTab === "bank") {
-      void loadQuestionBank();
-    }
-  }, [loadQuestionBank, loadSessions, mainTab]);
-
-  const openSessionInspector = useCallback(
-    async (sessionUid: string) => {
-      setDrawerOpen(true);
-      setDrawerLoading(true);
-      setDrawerDetail(null);
-      setDrawerError(null);
-      try {
-        const res = await customFetch(
-          `/api/admin/karat/sessions/${encodeURIComponent(sessionUid)}`,
-          {},
-          true
-        );
-        const payload = await res.json();
-        if (!res.ok || (payload?.code && payload.code !== 200)) {
-          setDrawerError(
-            payload?.message || payload?.error || "无法加载场次回放详情"
-          );
-          return;
-        }
-        setDrawerDetail(payload.data ?? payload);
-      } catch {
-        setDrawerError("拉取场次详情异常");
-      } finally {
-        setDrawerLoading(false);
-      }
-    },
-    [customFetch]
-  );
+    if (mainTab === "bank") void loadQuestionBank();
+  }, [loadQuestionBank, mainTab]);
 
   const syncShareStateInUi = useCallback(
     (sessionUid: string, status: KaratShareStatus) => {
@@ -352,7 +360,7 @@ export default function KaratAdminCmsPage() {
           : prev
       );
     },
-    []
+    [setDrawerDetail, setSessionsData]
   );
 
   const handleAdminEnableOrCopyShare = useCallback(
@@ -401,7 +409,6 @@ export default function KaratAdminCmsPage() {
 
   const handleAdminRevokeShare = useCallback(
     async (sessionUid: string) => {
-      if (!isSuperuser) return;
       setShareBusyUid(sessionUid);
       try {
         const res = await customFetch(
@@ -426,14 +433,14 @@ export default function KaratAdminCmsPage() {
         setShareBusyUid(null);
       }
     },
-    [customFetch, isSuperuser, syncShareStateInUi]
+    [customFetch, syncShareStateInUi]
   );
 
   const handleAdminExportReport = useCallback(
     async (
       sessionUid: string,
       format: "pdf" | "md",
-      candidateMeta?: { name?: string; email?: string }
+      candidate: KaratAdminLearnerIdentity
     ) => {
       setExportBusyUid(sessionUid);
       try {
@@ -450,16 +457,17 @@ export default function KaratAdminCmsPage() {
           return;
         }
         const reportData: KaratEvaluationReport = payload.data ?? payload;
+        const options = {
+          candidateName: [candidate.real_name || candidate.username, candidate.employee_id].filter(Boolean).join(" · "),
+          candidateEmail: candidate.email,
+          candidatePhone: candidate.phone,
+          candidateDepartment: candidate.department_name,
+          candidateSpm: candidate.spm_display_name,
+        };
         if (format === "pdf") {
-          printKaratReportAsPdf(reportData, {
-            candidateName: candidateMeta?.name,
-            candidateEmail: candidateMeta?.email,
-          });
+          printKaratReportAsPdf(reportData, options);
         } else {
-          downloadKaratReportMarkdown(reportData, {
-            candidateName: candidateMeta?.name,
-            candidateEmail: candidateMeta?.email,
-          });
+          downloadKaratReportMarkdown(reportData, options);
           toast.success("已导出 Markdown 评估报告");
         }
       } catch {
@@ -487,12 +495,21 @@ export default function KaratAdminCmsPage() {
   };
 
   const changePage = (next: number) => {
+    scrollAfterPaging.current = true;
     setPage(next);
-    sessionsPanel.current?.scrollIntoView({ block: "start" });
   };
 
-  const resetSessionFilters = () => {
+  useLayoutEffect(() => {
+    if (loadingSessions || !scrollAfterPaging.current) return;
+    scrollAfterPaging.current = false;
+    // The short loading placeholder can temporarily collapse the list on phones.
+    sessionsPanel.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [loadingSessions, page]);
+
+  const resetSessionFilters = (scope = defaultSpmFilter) => {
     setPage(1);
+    setSpmFilter(scope);
+    setDepartmentFilter("all");
     setKeyword("");
     setDomainFilter("");
     setLangFilter("");
@@ -607,7 +624,6 @@ export default function KaratAdminCmsPage() {
   ]);
 
   const handleToggleQuestionSet = async (q: KaratAdminQuestionSetItem) => {
-    if (!isSuperuser) return;
     const nextStatus =
       q.verification_status === "verified" ? "disabled" : "verified";
     setUpdatingQsetId(q.id);
@@ -638,14 +654,21 @@ export default function KaratAdminCmsPage() {
   };
 
   const handleRefreshAll = () => {
-    if (isSuperuser) setQuotaRefresh((version) => version + 1);
-    void loadOverview();
-    if (mainTab === "sessions") void loadSessions();
+    setRefreshKey((version) => version + 1);
     if (mainTab === "bank") void loadQuestionBank();
   };
 
+  const myTeam = filterOptions?.spms.find((spm) => spm.user_id === currentAdminId);
   const sessionFilters = [
-    domainFilter, langFilter, phaseFilter, recFilter, modeFilter, redoFilter, anomalyOnly,
+    domainFilter,
+    langFilter,
+    phaseFilter,
+    recFilter,
+    modeFilter,
+    redoFilter,
+    anomalyOnly,
+    spmFilter !== defaultSpmFilter ? spmFilter : "",
+    departmentFilter !== "all" ? departmentFilter : "",
   ];
   const bankFilters = [
     bankDomainFilter, bankLevelFilter, bankSourceFilter, bankStatusFilter,
@@ -655,57 +678,161 @@ export default function KaratAdminCmsPage() {
     <div className="karat-insights space-y-4 md:space-y-6">
       <PageHeading
         title="Karat 模拟考洞察"
-        description={isSuperuser
-          ? "追踪完考漏斗、Redo 提分效果、语音延迟、AI 私教高频追问与逐场录像级还原，持续驱动体验迭代。"
-          : "可查看考试详情、导出评估报告和开启公开分享。需要关闭分享时，请联系超级管理员。"}
+        description="按直属上级和部门查看备考进度、完考率与重考提分，回放场次并维护考生资料。"
         icon={Headphones}
       >
-        {/* Timeframe Switcher */}
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm max-md:flex-1 dark:border-slate-700 dark:bg-slate-900">
-          {(
-            [
-              { key: 7, label: "近 7 天" },
-              { key: 30, label: "近 30 天" },
-              { key: "all", label: "全部" },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={String(opt.key)}
-              type="button"
-              aria-pressed={days === opt.key}
-              onClick={() => {
-                setDays(opt.key);
+        <div className="flex items-center gap-2 max-md:w-full">
+          <button
+            type="button"
+            onClick={() => setEditingProfileUserId(currentAdminId)}
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 sm:px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            aria-label="编辑我的 Karat 名片"
+            title="编辑自己的 Karat 档案"
+          >
+            <UserCog size={15} className="text-teal-600" />
+            <span className="hidden max-w-48 truncate sm:inline">
+              {filterOptions?.current_admin?.real_name
+                ? `我的名片：${filterOptions.current_admin.real_name}`
+                : isKaratAdmin ? "设置我的 SPM 名片" : "我的名片"}
+            </span>
+            <span className="hidden min-[370px]:inline sm:hidden">名片</span>
+          </button>
+          {/* Timeframe Switcher */}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm max-md:flex-1 dark:border-slate-700 dark:bg-slate-900">
+            {(
+              [
+                { key: 7, label: "近 7 天" },
+                { key: 30, label: "近 30 天" },
+                { key: "all", label: "全部" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={String(opt.key)}
+                type="button"
+                aria-pressed={days === opt.key}
+                onClick={() => {
+                  setDays(opt.key);
+                  setPage(1);
+                }}
+                className={`rounded-lg px-1 py-2 whitespace-nowrap font-medium transition max-md:flex-1 md:px-3 md:py-1.5 ${
+                  days === opt.key
+                    ? "bg-teal-700 text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            aria-label="刷新数据"
+            disabled={loadingOverview || loadingSessions || loadingBank}
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-2 sm:px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <RefreshCw
+              size={15}
+              className={
+                loadingOverview || loadingSessions || loadingBank
+                  ? "animate-spin"
+                  : ""
+              }
+            />
+            <span className="hidden sm:inline">刷新数据</span>
+          </button>
+        </div>
+      </PageHeading>
+
+      {mainTab !== "bank" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
+            <span className="hidden font-semibold text-slate-600 xl:inline dark:text-slate-300">
+              考生范围：
+            </span>
+            <div className="inline-flex max-w-full rounded-xl max-sm:w-full border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
+              {(
+                [
+                  { key: "mine", label: "我的下属" },
+                  { key: "all", label: "全部考生" },
+                  { key: "unassigned", label: "未关联 SPM" },
+                ] as const
+              ).map((opt) => {
+                const active = spmFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    aria-pressed={active}
+                    type="button"
+                    onClick={() => {
+                      setSpmFilter(opt.key);
+                      setPage(1);
+                    }}
+                    className={`flex-1 rounded-lg px-1.5 py-2 text-sm font-medium whitespace-nowrap transition sm:px-3 ${
+                      active
+                        ? "bg-teal-700 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <select
+              aria-label="按指定 SPM 筛选"
+              value={
+                ["mine", "all", "unassigned"].includes(spmFilter) ? "" : spmFilter
+              }
+              onChange={(e) => {
+                setSpmFilter(e.target.value || "all");
                 setPage(1);
               }}
-              className={`rounded-lg px-1 py-2 whitespace-nowrap font-medium transition max-md:flex-1 md:px-3 md:py-1.5 ${
-                days === opt.key
-                  ? "bg-teal-700 text-white"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-              }`}
+              className="h-10 min-w-0 max-w-full flex-1 truncate rounded-xl sm:max-w-64 sm:flex-auto border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
             >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+              <option value="">按指定 SPM 查看团队</option>
+              {(filterOptions?.spms || []).map((spm) => (
+                <option key={spm.user_id} value={String(spm.user_id)}>
+                  {spm.display_name}（下属 {spm.subordinate_count} 人）
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <button
-          type="button"
-          onClick={handleRefreshAll}
-          aria-label="刷新数据"
-          disabled={loadingOverview || loadingSessions || loadingBank}
-          className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <RefreshCw
-            size={15}
-            className={
-              loadingOverview || loadingSessions || loadingBank
-                ? "animate-spin"
-                : ""
-            }
-          />
-          <span className="hidden sm:inline">刷新数据</span>
-        </button>
-      </PageHeading>
+          <div className="flex min-w-0 max-w-full items-center gap-2 max-sm:w-full">
+            <Building2 size={16} className="hidden text-slate-400 sm:block" />
+            <select
+              aria-label="按部门或公司筛选"
+              value={departmentFilter}
+              onChange={(e) => {
+                setDepartmentFilter(e.target.value);
+                setPage(1);
+              }}
+              className="h-10 min-w-0 max-w-full flex-1 truncate rounded-xl sm:max-w-64 sm:flex-auto border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="all">全部公司 / 部门</option>
+              {(filterOptions?.departments || []).map((dept) => (
+                <option key={dept.id} value={String(dept.id)}>
+                  {dept.name}（{dept.member_count} 人）
+                  {!dept.is_active ? " [停用]" : ""}
+                </option>
+              ))}
+              <option value="none">未填部门</option>
+            </select>
+
+            {isSuperuser && (
+              <Link
+                href="/cms/karat-departments"
+                className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-teal-700 hover:bg-teal-50 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 dark:hover:bg-slate-700"
+              >
+                管理部门
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Primary View Switcher */}
       <div className="grid grid-cols-3 items-center border-b border-slate-200 md:flex md:gap-2 dark:border-slate-800">
@@ -719,8 +846,8 @@ export default function KaratAdminCmsPage() {
           },
           {
             id: "bank",
-            label: isSuperuser ? "题库健康度与管理" : "题库健康度",
-            short: isSuperuser ? "题库管理" : "题库概览",
+            label: "题库健康度与管理",
+            short: "题库管理",
             icon: BookOpen,
           },
         ].map((t) => (
@@ -740,7 +867,7 @@ export default function KaratAdminCmsPage() {
             <span className="md:hidden">{t.short}</span>
           </button>
         ))}
-        {isSuperuser && <KaratQuotaRequests refreshKey={quotaRefresh} />}
+        <KaratQuotaRequests refreshKey={refreshKey} />
       </div>
 
       {/* ===================================================================== */}
@@ -748,13 +875,29 @@ export default function KaratAdminCmsPage() {
       {/* ===================================================================== */}
       {mainTab === "overview" && (
         <>
-          {loadingOverview && !overview ? (
+          {loadingOverview ? (
             <div className="flex h-64 items-center justify-center gap-3 text-sm text-slate-500">
               <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
               正在汇总 Karat 模拟考全维度指标...
             </div>
           ) : overview ? (
             <div className="space-y-6">
+              {spmFilter === "mine" && myTeam?.subordinate_count === 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-600/20 bg-teal-500/5 p-4 text-sm">
+                  <p>还没有考生关联您。找到考生后，打开“资料”，选择“设为我的下属”并保存。</p>
+                  <button
+                    type="button"
+                    className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800"
+                    onClick={() => {
+                      resetSessionFilters("all");
+                      setDays("all");
+                      setMainTab("sessions");
+                    }}
+                  >
+                    查找全部考生
+                  </button>
+                </div>
+              )}
               {/* 6 North-Star KPI Cards */}
               <div className="karat-kpis grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-4 2xl:grid-cols-6">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -1335,10 +1478,7 @@ export default function KaratAdminCmsPage() {
                       {sortedTopLearners.map((u) => (
                         <Row key={u.user_id}>
                           <Cell data-wide className="py-2.5">
-                            <div className="font-semibold">{u.username}</div>
-                            <div className="text-sm text-slate-400">
-                              {u.email}
-                            </div>
+                            <LearnerIdentity learner={u} onEdit={setEditingProfileUserId} />
                           </Cell>
                           <Cell data-label="场次 (中/英)" className="py-2.5 text-right font-mono">
                             {u.total_sessions} ({u.zh_sessions}/
@@ -1397,13 +1537,18 @@ export default function KaratAdminCmsPage() {
                         >
                           <div className="flex items-center justify-between gap-2 text-sm text-slate-500">
                             <span className="font-semibold text-slate-700 dark:text-slate-200">
-                              {q.username} ·{" "}
-                              {DOMAIN_LABELS[q.domain] || q.domain}
+                              {q.real_name || q.username}
+                              {q.employee_id ? ` (${q.employee_id})` : ""}
+                              {q.department_name ? ` · ${q.department_name}` : ""}{" "}
+                              · {DOMAIN_LABELS[q.domain] || q.domain}
                             </span>
                             <span className="text-teal-600 dark:text-teal-400">
                               回放 →
                             </span>
                           </div>
+                          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                            {[`SPM：${q.spm_display_name || "未关联"}`, q.phone, q.email].filter(Boolean).join(" · ")}
+                          </p>
                           <p className="mt-1.5 line-clamp-2 text-sm text-slate-700 dark:text-slate-300">
                             “{q.question}”
                           </p>
@@ -1430,7 +1575,7 @@ export default function KaratAdminCmsPage() {
               setKeyword(value);
               setPage(1);
             }}
-            placeholder="搜索用户、邮箱、题目或 UID"
+            placeholder="搜姓名、工号、手机、SPM、邮箱或题目"
             active={sessionFilters.filter(Boolean).length}
           >
             <select
@@ -1545,7 +1690,7 @@ export default function KaratAdminCmsPage() {
 
             <button
               type="button"
-              onClick={resetSessionFilters}
+              onClick={() => resetSessionFilters()}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <RotateCcw size={14} />
@@ -1555,7 +1700,7 @@ export default function KaratAdminCmsPage() {
 
           {/* Sessions Table */}
           <div ref={sessionsPanel} className={`scroll-mt-20 ${panelClass}`}>
-            {loadingSessions && !sessionsData ? (
+            {loadingSessions ? (
               <div className="flex h-52 items-center justify-center gap-2 text-sm text-slate-500">
                 <LoaderCircle className="h-5 w-5 animate-spin text-teal-600" />
                 正在加载场次列表...
@@ -1877,10 +2022,7 @@ export default function KaratAdminCmsPage() {
                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                       >
                         <Cell data-wide className="px-4 py-3">
-                          <div className="font-semibold">{item.username}</div>
-                          <div className="text-sm text-slate-400">
-                            {item.email}
-                          </div>
+                          <LearnerIdentity learner={item} onEdit={setEditingProfileUserId} />
                         </Cell>
                         <Cell data-wide className="px-4 py-3 md:max-w-72 md:min-w-64">
                           <div className="font-medium">
@@ -2069,7 +2211,7 @@ export default function KaratAdminCmsPage() {
                                     void handleAdminExportReport(
                                       item.session_uid,
                                       "pdf",
-                                      { name: item.username, email: item.email }
+                                      item
                                     )
                                   }
                                   title="导出 PDF / 打印完整评估报告"
@@ -2088,7 +2230,7 @@ export default function KaratAdminCmsPage() {
                                     void handleAdminExportReport(
                                       item.session_uid,
                                       "md",
-                                      { name: item.username, email: item.email }
+                                      item
                                     )
                                   }
                                   title="导出 Markdown (.md) 评估报告"
@@ -2154,13 +2296,11 @@ export default function KaratAdminCmsPage() {
       {/* ===================================================================== */}
       {mainTab === "bank" && (
         <div className="space-y-4">
-          {isSuperuser && (
-            <KaratBankMaintenance
-              bank={loadingBank ? null : questionSets}
-              onRefresh={loadQuestionBank}
-              domains={DOMAIN_LABELS}
-            />
-          )}
+          <KaratBankMaintenance
+            bank={loadingBank ? null : questionSets}
+            onRefresh={loadQuestionBank}
+            domains={DOMAIN_LABELS}
+          />
           <KaratFilters
             search={bankKeyword}
             onSearch={setBankKeyword}
@@ -2440,11 +2580,9 @@ export default function KaratAdminCmsPage() {
                           />
                         )}
                       />
-                      {isSuperuser && (
-                        <th className="px-4 py-3 text-right font-semibold">
-                          管理
-                        </th>
-                      )}
+                      <th className="px-4 py-3 text-right font-semibold">
+                        管理
+                      </th>
                     </tr>
                   </thead>
                 }
@@ -2452,7 +2590,7 @@ export default function KaratAdminCmsPage() {
                 {filteredQuestionSets.length === 0 ? (
                   <Row>
                     <Cell
-                      colSpan={isSuperuser ? 9 : 8}
+                      colSpan={9}
                       className="py-16 text-center text-sm text-slate-400"
                     >
                       没有匹配筛选条件的题组。
@@ -2518,22 +2656,20 @@ export default function KaratAdminCmsPage() {
                           {bankStatusLabel(q.verification_status)}
                         </span>
                       </Cell>
-                      {isSuperuser && (
-                        <Cell className="px-4 py-3 text-right">
-                          {q.verification_status === "superseded" ? (
-                            <span className="text-slate-500 dark:text-slate-400">仅供回放</span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={updatingQsetId === q.id}
-                              onClick={() => void handleToggleQuestionSet(q)}
-                              className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                            >
-                              {q.verification_status === "verified" ? "停用" : "启用"}
-                            </button>
-                          )}
-                        </Cell>
-                      )}
+                      <Cell className="px-4 py-3 text-right">
+                        {q.verification_status === "superseded" ? (
+                          <span className="text-slate-500 dark:text-slate-400">仅供回放</span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingQsetId === q.id}
+                            onClick={() => void handleToggleQuestionSet(q)}
+                            className="rounded-lg border border-slate-200 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                          >
+                            {q.verification_status === "verified" ? "停用" : "启用"}
+                          </button>
+                        )}
+                      </Cell>
                     </Row>
                   ))
                 )}
@@ -2544,17 +2680,38 @@ export default function KaratAdminCmsPage() {
       )}
 
       {/* Session Replay Slide-over Drawer */}
-      {drawerOpen && (
+      {inspectedUid && (
         <KaratSessionInspectorDrawer
           loading={drawerLoading}
           detail={drawerDetail}
           error={drawerError}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => openSessionInspector(null)}
           onEnableOrCopyShare={handleAdminEnableOrCopyShare}
-          onRevokeShare={isSuperuser ? handleAdminRevokeShare : undefined}
+          onRevokeShare={handleAdminRevokeShare}
           onExportReport={handleAdminExportReport}
+          onEditProfile={setEditingProfileUserId}
           shareBusyUid={shareBusyUid}
           exportBusyUid={exportBusyUid}
+        />
+      )}
+
+      {/* Admin Candidate / SPM Fallback Profile Modal */}
+      {editingProfileUserId != null && (
+        <KaratAdminProfileModal
+          key={editingProfileUserId}
+          targetUserId={editingProfileUserId}
+          currentAdminId={currentAdminId}
+          onClose={() => setEditingProfileUserId(null)}
+          onSaved={(updated) => {
+            // Reassignment can move the last result off the current page.
+            if (spmFilter !== "all" || departmentFilter !== "all" || keyword.trim()) setPage(1);
+            setRefreshKey((version) => version + 1);
+            setDrawerDetail((previous) =>
+              previous?.session.user_id === updated.user_id
+                ? { ...previous, session: { ...previous.session, ...updated } }
+                : previous
+            );
+          }}
         />
       )}
     </div>

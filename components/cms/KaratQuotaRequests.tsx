@@ -107,8 +107,8 @@ export default function KaratQuotaRequests({ refreshKey }: { refreshKey: number 
         setNotice(payload.message || payload.error || "未能处理申请，请查看最新状态。");
       } else {
         setNotice(decision === "approved"
-          ? `已重置 ${item.username} 的今日开考额度。`
-          : `已拒绝 ${item.username} 的申请。`);
+          ? `已重置 ${item.real_name || item.username} 的今日开考额度。`
+          : `已拒绝 ${item.real_name || item.username} 的申请。`);
       }
     } catch {
       setNotice("未收到处理结果，请查看最新状态后再试。");
@@ -181,10 +181,32 @@ export default function KaratQuotaRequests({ refreshKey }: { refreshKey: number 
               {list.items.map((item) => (
                 <li key={item.id} className="space-y-2 p-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="min-w-0">
-                      <strong>{item.username}</strong>
-                      <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">#{item.user_id}</span>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">{item.email}</div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong>{item.real_name || item.username}</strong>
+                        {item.employee_id && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {item.employee_id}
+                          </span>
+                        )}
+                        {item.department_name && (
+                          <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-sm font-medium text-indigo-700 dark:text-indigo-300">
+                            {item.department_name}
+                          </span>
+                        )}
+                        {item.spm_display_name && (
+                          <span className="rounded bg-teal-500/15 px-1.5 py-0.5 text-sm font-medium text-teal-700 dark:text-teal-300">
+                            SPM: {item.spm_display_name}
+                          </span>
+                        )}
+                        <span className="text-sm text-slate-500 dark:text-slate-400">
+                          #{item.user_id}
+                        </span>
+                      </div>
+                      <div className="text-sm text-slate-500 dark:text-slate-400">
+                        {item.real_name ? `@${item.username} · ` : ""}
+                        {item.email}
+                      </div>
                     </div>
                     <span className="text-xs font-medium">{statuses[item.status]}</span>
                   </div>

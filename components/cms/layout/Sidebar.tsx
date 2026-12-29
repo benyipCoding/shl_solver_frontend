@@ -4,6 +4,7 @@ import Link from "../CmsLink";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
+  Building2,
   Headphones,
   LayoutDashboard,
   LayoutTemplate,
@@ -20,6 +21,7 @@ export const CMS_NAV = [
     href: `/cms/${["users", "wallets", "credit-logs", "token-records"][index]}`,
   })),
   { href: "/cms/karat", label: "Karat 洞察", icon: Headphones },
+  { href: "/cms/karat-departments", label: "Karat 部门管理", icon: Building2 },
   { href: "/cms/homepage", label: "首页版本", icon: LayoutTemplate },
 ];
 

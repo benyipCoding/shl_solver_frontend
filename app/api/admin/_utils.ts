@@ -109,3 +109,32 @@ export const proxyAdminPatch = async (
     return createErrorResponse(error, fallbackMessage);
   }
 };
+
+export const proxyAdminPut = async (
+  request: NextRequest,
+  path: string,
+  fallbackMessage: string
+) => {
+  try {
+    const body = await request.json();
+    const res = await apiClient.put(path, body);
+
+    return NextResponse.json(res.data, { status: res.status });
+  } catch (error) {
+    return createErrorResponse(error, fallbackMessage);
+  }
+};
+
+export const proxyAdminDelete = async (
+  _request: NextRequest,
+  path: string,
+  fallbackMessage: string
+) => {
+  try {
+    const res = await apiClient.delete(path);
+
+    return NextResponse.json(res.data, { status: res.status });
+  } catch (error) {
+    return createErrorResponse(error, fallbackMessage);
+  }
+};

@@ -24,14 +24,17 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  UserCircle2,
   Wand2,
 } from "lucide-react";
 
 import UserHeaderActions from "@/components/common/UserHeaderActions";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
+import { useAuth } from "@/context/AuthContext";
 import { useFetch } from "@/context/FetchContext";
 import { useVoiceRecorder } from "@/components/karat/hooks/useVoiceRecorder";
 import { useKaratSessionCreation } from "@/components/karat/hooks/useKaratSessionCreation";
+import KaratCandidateProfileModal from "@/components/karat/KaratCandidateProfileModal";
 import KaratSessionQuotaNotice from "@/components/karat/KaratSessionQuotaNotice";
 import { InfoTooltip, KaratTooltip } from "@/components/karat/KaratTooltip";
 import {
@@ -44,8 +47,10 @@ import {
   KaratLevel,
   KaratMode,
   KaratOptionsResponse,
+  KaratProfileOverviewResponse,
   KaratSpeechRate,
   KaratTemplateType,
+  KaratUserProfileData,
 } from "@/interfaces/karat";
 
 // 内测期间，配置页只开放单题模板。
@@ -102,8 +107,87 @@ function LobbyMicBars({ level, active }: { level: number; active: boolean }) {
   );
 }
 
+function LobbyProfileButton() {
+  const { customFetch } = useFetch();
+  const [profile, setProfile] = useState<KaratUserProfileData | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Loading optional profile information must never delay starting an exam.
+    const loadSummary = async () => {
+      try {
+        const res = await customFetch("/api/karat/profile?include_options=false", {
+          cache: "no-store",
+          signal,
+        });
+        if (!res.ok) return;
+        const summary: KaratProfileOverviewResponse = await res.json();
+        if (!signal.aborted && summary?.profile) {
+          setProfile((saved) => saved ?? summary.profile);
+        }
+      } catch {
+        // Opening the editor will retry with the latest department and SPM options.
+      }
+    };
+    void loadSummary();
+    return () => controller.abort();
+  }, [customFetch]);
+
+  const hasProfile = Boolean(
+    profile?.real_name || profile?.employee_id || profile?.phone ||
+    profile?.department_id || profile?.spm_user_id
+  );
+  const buttonLabel = hasProfile
+    ? ["考生资料", profile?.real_name].filter(Boolean).join(" · ")
+    : "考生资料 / 关联上级（选填）";
+  const summary = [
+    profile?.real_name,
+    profile?.employee_id,
+    profile?.department_name,
+    profile?.spm_display_name && `SPM ${profile.spm_display_name}`,
+  ].filter(Boolean).join(" · ");
+
+  return (
+    <>
+      <KaratTooltip
+        placement="bottom"
+        title="考生资料与直属上级（SPM）"
+        content={summary || "可选填姓名、工号、手机号、公司或部门，并关联直属上级。"}
+        maxWidthClass="max-w-[min(90vw,290px)] wrap-anywhere"
+      >
+        <button
+          type="button"
+          aria-label="编辑考生资料与关联直属上级（选填）"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+          className={`relative flex items-center gap-1.5 rounded-full border px-2 py-1.5 text-sm font-medium transition sm:px-3 sm:py-1 ${
+            hasProfile
+              ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/15 dark:text-indigo-300"
+              : "border-slate-300/80 bg-slate-100 text-slate-700 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          }`}
+        >
+          <UserCircle2 className="h-4 w-4 shrink-0" />
+          <span className="lg:hidden">资料</span>
+          <span className="hidden max-w-48 truncate lg:block xl:max-w-60">
+            {buttonLabel}
+          </span>
+          {profile && !hasProfile && (
+            <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-indigo-500" />
+          )}
+        </button>
+      </KaratTooltip>
+      {open && (
+        <KaratCandidateProfileModal onClose={() => setOpen(false)} onSaved={setProfile} />
+      )}
+    </>
+  );
+}
+
 export default function KaratLobbyPage() {
   const { customFetch } = useFetch();
+  const { user } = useAuth();
   const { quotaNotice, updateQuota, creating, exhausted, createSession } = useKaratSessionCreation();
 
   const [options, setOptions] = useState<KaratOptionsResponse | null>(null);
@@ -382,8 +466,8 @@ export default function KaratLobbyPage() {
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Compact Top Navigation Bar (56px) */}
       <header className="h-14 shrink-0 backdrop-blur-md bg-white/90 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800 z-30">
-        <div className="w-full max-w-[1680px] mx-auto px-5 xl:px-8 h-full flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="w-full max-w-[1680px] mx-auto px-2 sm:px-5 xl:px-8 h-full flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-1 sm:gap-3 min-w-0">
             <KaratTooltip content="返回首页" placement="bottom" delayMs={80}>
               <Link
                 href="/"
@@ -394,11 +478,11 @@ export default function KaratLobbyPage() {
               </Link>
             </KaratTooltip>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-1.5 rounded-lg bg-emerald-600 text-white shadow-sm shrink-0">
+              <div className="hidden sm:block p-1.5 rounded-lg bg-emerald-600 text-white shadow-sm shrink-0">
                 <Headphones className="w-4 h-4" />
               </div>
               <h1 className="text-base font-bold tracking-tight shrink-0">
-                Karat AI 模拟面试
+                Karat<span className="hidden sm:inline"> AI 模拟面试</span>
               </h1>
               <InfoTooltip
                 placement="bottom"
@@ -408,7 +492,8 @@ export default function KaratLobbyPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+            {user && <LobbyProfileButton key={user.id} />}
             {options?.sandbox_health && (
               <KaratTooltip
                 placement="bottom"
@@ -429,7 +514,8 @@ export default function KaratLobbyPage() {
                 }
               >
                 <div
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border cursor-default ${
+                  aria-label={options.sandbox_health.ok ? "代码沙箱在线" : "沙箱未启动"}
+                  className={`flex items-center gap-1.5 p-1 sm:px-3 rounded-full text-sm font-medium border cursor-default ${
                     options.sandbox_health.ok
                       ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
                       : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
@@ -442,7 +528,9 @@ export default function KaratLobbyPage() {
                         : "bg-amber-500"
                     }`}
                   />
-                  {options.sandbox_health.ok ? "代码沙箱在线" : "沙箱未启动"}
+                  <span className="hidden md:inline">
+                    {options.sandbox_health.ok ? "代码沙箱在线" : "沙箱未启动"}
+                  </span>
                 </div>
               </KaratTooltip>
             )}

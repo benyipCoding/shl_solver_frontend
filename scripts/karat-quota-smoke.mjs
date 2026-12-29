@@ -6,6 +6,14 @@ const { chromium } = createRequire(import.meta.url)(process.env.CMS_PLAYWRIGHT_M
 const browser = await chromium.launch({ channel: process.env.CMS_BROWSER || "msedge" });
 const base = new URL(process.env.CMS_BASE_URL || "http://localhost:3000");
 const user = { id: 20, username: "Learner", email: "learner@example.com" };
+const profilePath = "/api/karat/profile";
+let candidate = { user_id: user.id, username: user.username, email: user.email };
+const profileUpdates = [];
+const departments = [{ id: 7, name: "公司 A" }];
+const spms = [{ user_id: 25, display_name: "王经理 (A10)", real_name: "王经理", username: "wang", employee_id: "A10" }];
+let releaseSummary;
+const summaryGate = new Promise((resolve) => { releaseSummary = resolve; });
+let failEditor = true;
 const profile = {
   domain: "backend", level: "mid", language: "python", interview_language: "zh",
   template_type: "coding_1", mode: "practice", hint_count: 0,
@@ -44,10 +52,24 @@ try {
   const errors = [];
   await context.route("**/*", async (route) => {
     const request = route.request();
-    const { pathname, origin } = new URL(request.url());
+    const { pathname, origin, searchParams } = new URL(request.url());
     if (origin !== base.origin) return route.abort();
     if (!pathname.startsWith("/api/")) return route.continue();
     const reply = (json, status = 200) => route.fulfill({ json, status });
+    if (pathname === profilePath) {
+      if (request.method() === "PUT") {
+        const patch = request.postDataJSON();
+        profileUpdates.push(patch);
+        candidate = { ...candidate, ...patch };
+        return reply(candidate);
+      }
+      if (searchParams.get("include_options") === "false") {
+        await summaryGate;
+        return reply({ profile: candidate, departments: [], spms: [] });
+      }
+      if (failEditor) return reply({ error: "暂时无法读取档案" }, 503);
+      return reply({ profile: candidate, departments, spms });
+    }
     if (pathname === "/api/karat/options") return reply({ ...options, daily_session_quota: quota });
     if (pathname === "/api/karat/session-quota") return reply(quota);
     if (pathname === resetPath && request.method() === "POST") {
@@ -83,11 +105,45 @@ try {
   const empty = page.getByText("今天的 5 次开考机会已用完", { exact: true });
   const apply = button("申请重置");
   const pending = page.getByText(/重置申请已提交，等待管理员审核/);
+  const summaryRequested = page.waitForRequest((r) => r.url().endsWith(profilePath + "?include_options=false"));
   await page.goto(new URL("/karat", base).href);
+  await summaryRequested;
   await page.getByText("今日剩余 1 / 5 次开考机会").waitFor();
   assert.equal(await apply.count(), 0);
   assert.ok(await button("开始全中文模拟").isEnabled());
   assert.ok(await button("Redo").isEnabled());
+  // A slow optional profile must not block the lobby or open the editor.
+  const profileButton = button("编辑考生资料与关联直属上级（选填）");
+  const editor = page.getByRole("dialog", { name: "Karat 考生资料" });
+  assert.equal(await editor.count(), 0);
+  assert.ok(await profileButton.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth));
+  releaseSummary();
+  await profileButton.click();
+  await editor.getByText("暂时无法读取档案").waitFor();
+  assert.equal(await button("保存资料").count(), 0);
+  failEditor = false;
+  await button("重新加载").click();
+  await editor.getByLabel("真实姓名（选填）").fill(" 李明 ");
+  await editor.getByLabel("工号（选填）").fill("A123");
+  await editor.getByLabel("手机号（选填）").fill("13800138000");
+  await editor.getByLabel("公司 / 部门（选填）").selectOption({ label: "公司 A" });
+  await editor.getByLabel("直属上级 SPM（选填）").selectOption("25");
+  assert.ok(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button("保存资料").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.deepEqual(profileUpdates, [{
+    real_name: "李明", employee_id: "A123", phone: "13800138000", department_id: 7, spm_user_id: 25,
+  }]);
+  await profileButton.click();
+  const phone = editor.getByLabel("手机号（选填）");
+  await phone.waitFor();
+  assert.equal(await phone.inputValue(), "13800138000");
+  assert.equal(await editor.getByLabel("直属上级 SPM（选填）").inputValue(), "25");
+  await phone.clear();
+  await button("保存资料").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.deepEqual(profileUpdates[1], { phone: null });
+  assert.equal(creates.length, 0);
   // Another tab used the last slot. The UI must honor the authoritative rejection.
   quota = { ...quota, used: 5, remaining: 0 };
   await button("Redo").click();
@@ -173,7 +229,7 @@ try {
   assert.equal(creates[1].interview_language, "en");
   assert.equal(creates[1].redo_from_session_uid, "old");
   assert.deepEqual(errors, []);
-  console.log("Karat quota, 429, resume, Redo, reset requests, decisions and Shanghai midnight passed");
+  console.log("Karat optional profile, quota, 429, resume, Redo, reset requests, decisions and Shanghai midnight passed");
 } finally {
   await browser.close();
 }

@@ -1,6 +1,6 @@
 /**
  * Shared export engine for Karat evaluation reports (Markdown .md + print-ready A4 PDF).
- * Works identically across Candidate Report page, Public Shared Report page, and Superadmin CMS.
+ * The CMS supplies private candidate details only for direct administrator exports.
  */
 import type {
   KaratEvaluationReport,
@@ -12,6 +12,9 @@ export type ExportableKaratReport = KaratEvaluationReport | KaratSharedReport;
 export interface KaratExportOptions {
   candidateName?: string;
   candidateEmail?: string;
+  candidatePhone?: string | null;
+  candidateDepartment?: string | null;
+  candidateSpm?: string | null;
   includeTranscript?: boolean;
 }
 
@@ -112,6 +115,19 @@ function resolveCandidateName(
   return "";
 }
 
+function candidateDetails(opts?: KaratExportOptions) {
+  return [
+    opts?.candidateDepartment,
+    opts?.candidateSpm && `SPM：${opts.candidateSpm}`,
+    opts?.candidatePhone,
+    opts?.candidateEmail,
+  ].filter(Boolean).join(" · ");
+}
+
+function markdownCell(value: string) {
+  return escapeHtml(value).replace(/[\r\n]+/g, " ").replace(/([\\|`*_[\]])/g, "\\$1");
+}
+
 export function buildKaratReportMarkdown(
   report: ExportableKaratReport,
   opts?: KaratExportOptions
@@ -129,9 +145,9 @@ export function buildKaratReportMarkdown(
   lines.push("| 项目 | 内容 |");
   lines.push("| --- | --- |");
   if (candidateName) {
-    lines.push(
-      `| 候选人 | ${candidateName}${opts?.candidateEmail ? ` (${opts.candidateEmail})` : ""} |`
-    );
+    lines.push(`| 候选人 | ${markdownCell(candidateName)} |`);
+    const details = candidateDetails(opts);
+    if (details) lines.push(`| 归属与联系方式 | ${markdownCell(details)} |`);
   }
   lines.push(`| Karat 评级 | **${report.karat_recommendation}** |`);
   lines.push(`| 综合得分 | **${report.overall_score} / 100** |`);
@@ -653,8 +669,9 @@ function buildPrintableHtml(
         ${integrityNote}
       </div>
       <h1>${escapeHtml(report.question_title)}</h1>
+      ${candidateName ? `<div>候选人：<strong>${escapeHtml(candidateName)}</strong></div>` : ""}
+      ${candidateDetails(opts) ? `<div class="muted">${escapeHtml(candidateDetails(opts))}</div>` : ""}
       <div class="muted">
-        ${candidateName ? `候选人：<strong>${escapeHtml(candidateName)}</strong>${opts?.candidateEmail ? ` (${escapeHtml(opts.candidateEmail)})` : ""} · ` : ""}
         ${escapeHtml(report.domain.toUpperCase())} / ${escapeHtml(report.level.toUpperCase())} / ${escapeHtml(report.language.toUpperCase())} · 用时 ${escapeHtml(fmtDuration(report.duration_used_seconds))} · Hint ×${report.hint_count} · ${escapeHtml(fmtDate(report.created_at))}
       </div>
       <p style="margin-top:8px;">${escapeHtml(report.executive_summary)}</p>

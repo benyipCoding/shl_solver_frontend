@@ -247,7 +247,7 @@ export default function EditUserModal({
             id="edit-karat-access"
             className="text-sm leading-6 text-slate-600 md:col-span-2 dark:text-slate-300"
           >
-            Karat 管理员可查看所有用户的考试场次、报告和题库健康度，创建并复制公开分享链接。此角色不含撤销分享、审批额度和修改题库的权限。
+            Karat 管理员可查看全部考生的场次和报告、编辑考生资料与直属上级、管理分享链接、审批额度并维护题库。考生可在列表中选择该管理员为直属 SPM。部门管理仅限超级管理员。
             {isSuperuser === "true" && "超级管理员已有全部权限，关闭此角色不影响其访问。"}
           </p>
 

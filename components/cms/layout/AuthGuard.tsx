@@ -8,11 +8,15 @@ import { useFetch } from "@/context/FetchContext";
 import { getAdminMe } from "@/components/cms/api";
 import CmsDataProvider from "../CmsDataProvider";
 
-type CmsAccess = { isSuperuser: boolean };
+type CmsAccess = {
+  userId: number;
+  isSuperuser: boolean;
+  isKaratAdmin: boolean;
+};
 type AccessState =
   | { status: "checking" }
   | { status: "denied"; message: string }
-  | ({ status: "granted"; userId: number } & CmsAccess);
+  | ({ status: "granted" } & CmsAccess);
 
 const CmsAccessContext = createContext<CmsAccess | null>(null);
 
@@ -67,6 +71,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
           status: "granted",
           userId: currentUser.id,
           isSuperuser: currentUser.is_superuser === true,
+          isKaratAdmin: currentUser.is_karat_admin === true,
         });
       } catch (error: unknown) {
         if (check !== sequence) return;

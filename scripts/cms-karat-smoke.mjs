@@ -31,7 +31,7 @@ const overview = {
   })),
 };
 const sessions = Array.from({ length: 40 }, (_, i) => ({
-  session_uid: "session-" + i, username: "林晓 " + (i + 1),
+  session_uid: "session-" + i, user_id: i + 2, username: "林晓 " + (i + 1),
   email: i === 0 ? email : "learner" + i + "@example.com",
   question_title: title, domain: "data", level: "junior", interview_language: "zh",
   language: "java", mode: "practice", unlocked_part: 3, phase: "COMPLETED",
@@ -73,6 +73,9 @@ async function mockApi(route) {
   const { pathname, searchParams } = new URL(request.url());
   const reply = (data) => route.fulfill({ json: { code: 200, data } });
   if (pathname.endsWith("/user/me")) return reply(admin);
+  if (pathname.endsWith("/karat/filter-options")) {
+    return reply({ current_admin: { ...admin, user_id: admin.id }, spms: [], departments: [] });
+  }
   if (pathname.endsWith("/karat/overview")) return reply(overview);
   if (pathname.endsWith("/karat/quota-reset-requests")) {
     const status = searchParams.get("status");
@@ -252,7 +255,11 @@ async function checkKaratAdmin(browser, url, device) {
   const manager = { ...admin, is_superuser: false, is_staff: false, is_karat_admin: true };
   const calls = [];
   const errors = [];
-  const session = { ...sessions[0], is_shared: false, share_token: null };
+  const session = { ...sessions[0], is_shared: false, share_token: null, phone: "13800000000" };
+  const department = { id: 7, name: "公司 A", member_count: 0, is_active: true };
+  const supervisor = { user_id: manager.id, username: manager.username, display_name: "王经理", subordinate_count: 0 };
+  const scope = [];
+  const edits = [];
   await context.route("**/*", (route) => {
     const request = route.request();
     const { pathname, origin } = new URL(request.url());
@@ -261,6 +268,32 @@ async function checkKaratAdmin(browser, url, device) {
     const reply = (data) => route.fulfill({ json: { code: 200, data } });
     if (pathname === "/api/user/me") return reply(manager);
     if (pathname.startsWith("/api/admin/")) calls.push(request.method() + " " + pathname);
+    if (pathname.endsWith("/karat/filter-options")) {
+      return reply({
+        current_admin: { ...manager, user_id: manager.id }, spms: [supervisor], departments: [department],
+      });
+    }
+    if (pathname.endsWith("/karat/overview") || pathname.endsWith("/karat/sessions")) {
+      const params = new URL(request.url()).searchParams;
+      scope.push([pathname.split("/").pop(), params.get("spm_filter"), params.get("department_filter")]);
+    }
+    if (pathname.endsWith("/users/2/profile")) {
+      if (request.method() === "PUT") {
+        const edit = request.postDataJSON();
+        edits.push(edit);
+        supervisor.subordinate_count = 1;
+        return reply(Object.assign(session, edit, {
+          department_name: department.name, spm_display_name: supervisor.display_name,
+        }));
+      }
+      return reply({ profile: session, departments: [department], spms: [supervisor] });
+    }
+    if (pathname.endsWith("/sessions/session-0/report")) {
+      return reply({ ...sessions[0], transcript: [], part_breakdown: [], dimension_scores: {} });
+    }
+    if (pathname.endsWith("/sessions/session-0/share") && request.method() === "DELETE") {
+      return reply({ is_shared: false });
+    }
     if (pathname.endsWith("/sessions/session-0")) {
       return reply({ session, accent: "us", speech_rate: "normal", transcript: [], code_snapshots: [], evaluation: {} });
     }
@@ -270,6 +303,10 @@ async function checkKaratAdmin(browser, url, device) {
     return mockApi(route);
   });
   const page = await context.newPage();
+  // Capture the printable document without sending a print job to the system.
+  await page.addInitScript(() => {
+    window.print = () => {};
+  });
   page.setDefaultTimeout(12000);
   page.on("pageerror", (error) => errors.push(error.message));
   try {
@@ -281,23 +318,68 @@ async function checkKaratAdmin(browser, url, device) {
     const nav = page.getByRole("navigation", { name: "后台导航" });
     assert.deepEqual(await nav.getByRole("link").allTextContents(), ["Karat 洞察"]);
     if (device) await page.getByRole("button", { name: "关闭菜单" }).click();
-    assert.equal(await main.getByRole("button", { name: /额度重置/ }).count(), 0);
+    await main.getByRole("button", { name: /额度重置/ }).waitFor();
+    assert.equal(await main.getByRole("link", { name: "管理部门" }).count(), 0);
+    assert.deepEqual(scope.at(-1), ["overview", "mine", "all"]);
+    await main.getByRole("button", { name: "查找全部考生" }).waitFor();
     await main.getByRole("button", { name: /场次明细/ }).first().click();
+    const rows = main.locator('[data-table="sessions"]');
+    await rows.waitFor();
+    assert.deepEqual(scope.at(-1), ["sessions", "mine", "all"]);
+    const checkScope = async (action, spm, dept) => {
+      const responses = ["overview", "sessions"].map((key) => page.waitForResponse((res) => {
+        const { pathname, searchParams } = new URL(res.url());
+        return pathname.endsWith("/karat/" + key) &&
+          searchParams.get("spm_filter") === spm && searchParams.get("department_filter") === dept;
+      }));
+      await action();
+      await Promise.all(responses);
+    };
+    await checkScope(() => main.getByRole("button", { name: "全部考生" }).click(), "all", "all");
+    await checkScope(() => main.getByLabel("按部门或公司筛选").selectOption("7"), "all", "7");
+    await checkScope(() => main.getByLabel("按指定 SPM 筛选").selectOption("1"), "1", "7");
+    await checkScope(() => main.getByRole("button", { name: "未关联 SPM" }).click(), "unassigned", "7");
     await main.locator('[data-table="sessions"]').getByRole("button", { name: "回放" }).first().click();
     const drawer = page.getByRole("dialog", { name: "Karat 场次全景回放" });
+    await drawer.getByRole("button", { name: "编辑考生资料" }).click();
+    const edit = page.getByRole("dialog", { name: "维护考生档案与上级归属" });
+    await edit.getByLabel("真实姓名（选填）").fill("张晓");
+    await edit.getByLabel("工号（选填）").fill("A-010");
+    await edit.getByLabel("公司 / 部门（选填）").selectOption("7");
+    await edit.getByRole("button", { name: "设为我的下属" }).click();
+    assert.equal(await edit.getByLabel("直属上级 SPM（选填）").inputValue(), "1");
+    assert.ok(await edit.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await edit.getByRole("button", { name: "保存更新" }).click();
+    await edit.waitFor({ state: "hidden" });
+    assert.deepEqual(edits, [{ real_name: "张晓", employee_id: "A-010", department_id: 7, spm_user_id: 1 }]);
+    await drawer.getByText(/张晓.*A-010/).waitFor();
+    await drawer.getByText(/SPM：王经理/).waitFor();
     await drawer.getByRole("button", { name: "开启并复制分享链接" }).click();
     await drawer.getByRole("link", { name: "预览分享页" }).waitFor();
-    assert.equal(await drawer.getByRole("button", { name: "关闭分享" }).count(), 0);
-    assert.ok(await drawer.getByRole("button", { name: "导出 MD" }).isEnabled());
+    await drawer.getByRole("button", { name: "关闭分享" }).click();
+    await drawer.getByRole("button", { name: "开启并复制分享链接" }).waitFor();
+    const download = page.waitForEvent("download");
+    await drawer.getByRole("button", { name: "导出 MD" }).click();
+    const report = await fs.readFile(await (await download).path(), "utf8");
+    await drawer.getByRole("button", { name: "导出 PDF" }).click();
+    const printable = await page.frameLocator('iframe[aria-hidden="true"]').locator("body").textContent();
+    for (const text of ["张晓 · A-010", "公司 A", "王经理", "13800000000", email]) {
+      assert.ok(report.includes(text), "Missing report metadata: " + text);
+      assert.ok(printable.includes(text), "Missing printable report metadata: " + text);
+    }
     await drawer.getByRole("button", { name: "关闭", exact: true }).click();
-    await main.getByRole("button", { name: /题库健康度|题库概览/ }).first().click();
+    await main.getByRole("button", { name: /题库健康度与管理|题库管理/ }).first().click();
     const bank = main.locator('[data-table="bank"]');
     await bank.getByText(title + "1", { exact: true }).first().waitFor();
-    assert.equal(await bank.getByRole("button", { name: /^(停用|启用)$/ }).count(), 0);
+    await bank.getByRole("button", { name: "停用", exact: true }).first().waitFor();
+    await main.getByText("AI 题库检查与修复", { exact: true }).waitFor();
     const allowed = new Set([
       "GET /api/admin/karat/overview", "GET /api/admin/karat/sessions",
       "GET /api/admin/karat/sessions/session-0", "POST /api/admin/karat/sessions/session-0/share",
-      "GET /api/admin/karat/question-sets",
+      "GET /api/admin/karat/question-sets", "GET /api/admin/karat/question-sets/maintenance",
+      "GET /api/admin/karat/filter-options", "GET /api/admin/karat/quota-reset-requests",
+      "GET /api/admin/karat/users/2/profile", "PUT /api/admin/karat/users/2/profile",
+      "DELETE /api/admin/karat/sessions/session-0/share", "GET /api/admin/karat/sessions/session-0/report",
     ]);
     assert.deepEqual(new Set(calls), allowed);
     manager.is_karat_admin = false;
@@ -315,7 +397,7 @@ async function checkKaratAdmin(browser, url, device) {
     await main.locator('[data-table="domains"]').waitFor();
     assert.deepEqual(new Set(calls), allowed);
     assert.deepEqual(errors, []);
-    console.log("Karat-only navigation, read access, public sharing and revocation passed");
+    console.log("Karat navigation, team scope, profile edits, export, sharing and role revocation passed");
   } finally {
     await context.close();
   }
