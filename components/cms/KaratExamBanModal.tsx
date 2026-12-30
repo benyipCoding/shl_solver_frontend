@@ -197,7 +197,7 @@ export default function KaratExamBanModal({
                     ? "如：已与对应 SPM 核实考生身份，恢复开考"
                     : "如：真实姓名或手机号疑似乱填，非受邀候选人"
                 }
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none transition focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-teal-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-500 dark:focus:bg-slate-800"
               />
             </label>
 
