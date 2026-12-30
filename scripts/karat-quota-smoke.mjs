@@ -112,45 +112,68 @@ try {
   assert.equal(await apply.count(), 0);
   assert.ok(await button("开始全中文模拟").isEnabled());
   assert.ok(await button("Redo").isEnabled());
-  // A slow optional profile must not block the lobby or open the editor.
-  const profileButton = button("编辑考生资料与关联SPM（选填）");
-  assert.ok((await profileButton.textContent()).includes("考生资料 / 关联SPM（选填）"));
+  // A slow profile summary must not block rendering the lobby.
+  const profileButton = button("编辑考生资料与关联SPM");
+  assert.ok((await profileButton.textContent()).includes("考生资料 / 关联SPM"));
   const editor = page.getByRole("dialog", { name: "Karat 考生资料" });
   assert.equal(await editor.count(), 0);
   assert.ok(await profileButton.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth));
   releaseSummary();
-  await profileButton.click();
+  await page.getByText("考生资料 / 关联SPM（待完善）").waitFor({ state: "attached" });
+
+  // Starting an exam without required identity fields opens the modal instead of creating a session.
+  await button("开始全中文模拟").click();
+  await editor.getByText(/Karat 模拟考内测阶段仅面向/).waitFor();
+  await editor.getByText(/直属上级 SPM/).waitFor();
   await editor.getByText("暂时无法读取档案").waitFor();
-  assert.equal(await button("保存资料").count(), 0);
+  assert.equal(creates.length, 0);
+  assert.equal(await button("保存并开始考试").count(), 0);
   failEditor = false;
   await button("重新加载").click();
-  await editor.getByLabel("真实姓名（选填）").fill(" 李明 ");
+  await button("保存并开始考试").click();
+  await editor.getByText("请填写真实姓名和手机号后再继续。").waitFor();
+  await editor.getByLabel(/真实姓名（必填）/).fill(" 李明 ");
+  await button("保存并开始考试").click();
+  await editor.getByText("请填写手机号后再继续。").waitFor();
+  assert.equal(profileUpdates.length, 0);
+  await button("取消").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(creates.length, 0);
+
+  // Another tab used the last slot. Saving from a pending Redo auto-submits the pending exam and honors 429.
+  quota = { ...quota, used: 5, remaining: 0 };
+  await button("Redo").click();
+  await editor.getByLabel(/真实姓名（必填）/).fill(" 李明 ");
+  await editor.getByLabel(/手机号（必填）/).fill("13800138000");
   await editor.getByLabel("工号（选填）").fill("A123");
-  await editor.getByLabel("手机号（选填）").fill("13800138000");
   await editor.getByLabel("公司 / 部门（选填）").selectOption({ label: "公司 A" });
   await editor.getByLabel("直属上级 SPM（选填）").selectOption("25");
   assert.ok(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await button("保存资料").click();
+  await button("保存并开始考试").click();
   await editor.waitFor({ state: "hidden" });
   assert.deepEqual(profileUpdates, [{
-    real_name: "李明", employee_id: "A123", phone: "13800138000", department_id: 7, spm_user_id: 25,
+    real_name: "李明", phone: "13800138000", employee_id: "A123", department_id: 7, spm_user_id: 25,
   }]);
+  await page.getByText("今日已创建 5 场考试，请明天再试。").waitFor();
+  await empty.waitFor();
+  assert.equal(creates.length, 1);
+  assert.equal(creates[0].redo_from_session_uid, "old");
+
+  // Manual profile edits keep optional fields clearable, enforce required fields, and do not launch a session.
   await profileButton.click();
-  const phone = editor.getByLabel("手机号（选填）");
+  const phone = editor.getByLabel(/手机号（必填）/);
   await phone.waitFor();
   assert.equal(await phone.inputValue(), "13800138000");
   assert.equal(await editor.getByLabel("直属上级 SPM（选填）").inputValue(), "25");
   await phone.clear();
   await button("保存资料").click();
+  await editor.getByText("请填写手机号后再继续。").waitFor();
+  await phone.fill("13800138000");
+  await editor.getByLabel("工号（选填）").clear();
+  await button("保存资料").click();
   await editor.waitFor({ state: "hidden" });
-  assert.deepEqual(profileUpdates[1], { phone: null });
-  assert.equal(creates.length, 0);
-  // Another tab used the last slot. The UI must honor the authoritative rejection.
-  quota = { ...quota, used: 5, remaining: 0 };
-  await button("Redo").click();
-  await page.getByText("今日已创建 5 场考试，请明天再试。").waitFor();
-  await empty.waitFor();
-  assert.equal(creates[0].redo_from_session_uid, "old");
+  assert.deepEqual(profileUpdates[1], { employee_id: null });
+  assert.equal(creates.length, 1);
   assert.ok(await button("今日开考次数已用完").isDisabled());
   assert.ok(await button("Redo").isDisabled());
   assert.equal(await page.getByRole("link", { name: "继续考试" }).getAttribute("href"), "/karat/session/active");

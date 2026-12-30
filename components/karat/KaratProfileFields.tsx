@@ -8,6 +8,14 @@ import type {
   KaratUserProfileUpdatePayload,
 } from "@/interfaces/karat";
 
+export function hasRequiredKaratProfile(
+  profile?: Pick<KaratUserProfileData, "real_name" | "phone"> | null,
+): boolean {
+  return Boolean(profile?.real_name?.trim() && profile?.phone?.trim());
+}
+
+export type KaratRequiredFieldErrors = Partial<Record<"real_name" | "phone", boolean>>;
+
 export function readKaratProfileForm(
   form: HTMLFormElement,
   original: KaratUserProfileData,
@@ -28,19 +36,25 @@ export function readKaratProfileForm(
 }
 
 const textFields = [
-  { name: "real_name", label: "真实姓名", maxLength: 100, placeholder: "张三 / San Zhang", icon: BadgeCheck },
-  { name: "employee_id", label: "工号", maxLength: 64, placeholder: "A-10248", icon: Hash },
-  { name: "phone", label: "手机号", maxLength: 30, placeholder: "13800138000", icon: Phone },
+  { name: "real_name", label: "真实姓名", candidateRequired: true, maxLength: 100, placeholder: "张三 / San Zhang", icon: BadgeCheck },
+  { name: "phone", label: "手机号", candidateRequired: true, maxLength: 30, placeholder: "13800138000", icon: Phone },
+  { name: "employee_id", label: "工号", candidateRequired: false, maxLength: 64, placeholder: "A-10248", icon: Hash },
 ] as const;
 
 export default function KaratProfileFields({
   data: { profile, departments, spms },
   currentAdminId,
   disabled,
+  requireIdentity = false,
+  fieldErrors,
+  onClearFieldError,
 }: {
   data: KaratProfileOverviewResponse;
   currentAdminId?: number;
   disabled?: boolean;
+  requireIdentity?: boolean;
+  fieldErrors?: KaratRequiredFieldErrors;
+  onClearFieldError?: (field: "real_name" | "phone") => void;
 }) {
   const selectId = useId();
   const [selectedSpm, setSelectedSpm] = useState(String(profile.spm_user_id ?? ""));
@@ -59,31 +73,58 @@ export default function KaratProfileFields({
     selectedSpm !== String(currentAdminId) &&
     options.some((spm) => spm.user_id === currentAdminId);
   const accent = currentAdminId == null ? "text-indigo-500" : "text-teal-600";
-  const fieldClass = `h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none transition focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:focus:bg-slate-800 ${
+  const baseFieldClass =
+    "h-10 w-full rounded-xl border bg-slate-50 px-3 text-sm outline-none transition focus:bg-white dark:bg-slate-800 dark:focus:bg-slate-800";
+  const normalBorderClass = `border-slate-200 dark:border-slate-700 ${
     currentAdminId == null ? "focus:border-indigo-500" : "focus:border-teal-600"
   }`;
+  const errorBorderClass =
+    "border-rose-400 focus:border-rose-500 dark:border-rose-500 dark:focus:border-rose-400";
+  const fieldClass = `${baseFieldClass} ${normalBorderClass}`;
   const labelClass = "flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200";
 
   return (
     <fieldset className="min-w-0 space-y-4" disabled={disabled}>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {textFields.map(({ name, label, maxLength, placeholder, icon: Icon }) => (
-          <label key={name} className="block min-w-0 space-y-1.5">
-            <span className={labelClass}>
-              <Icon size={16} className={accent} />
-              {label}（选填）
-            </span>
-            <input
-              className={fieldClass}
-              name={name}
-              type={name === "phone" ? "tel" : "text"}
-              autoComplete="off"
-              maxLength={maxLength}
-              defaultValue={profile[name] ?? ""}
-              placeholder={placeholder}
-            />
-          </label>
-        ))}
+        {textFields.map(({ name, label, candidateRequired, maxLength, placeholder, icon: Icon }) => {
+          const isRequired = requireIdentity && candidateRequired;
+          const hasError = Boolean(
+            isRequired && (name === "real_name" || name === "phone") && fieldErrors?.[name]
+          );
+          return (
+            <label key={name} className="block min-w-0 space-y-1.5">
+              <span className={labelClass}>
+                <Icon size={16} className={accent} />
+                <span>
+                  {label}
+                  {isRequired ? (
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                      （必填）*
+                    </span>
+                  ) : (
+                    "（选填）"
+                  )}
+                </span>
+              </span>
+              <input
+                className={`${baseFieldClass} ${hasError ? errorBorderClass : normalBorderClass}`}
+                name={name}
+                type={name === "phone" ? "tel" : "text"}
+                autoComplete="off"
+                aria-required={isRequired || undefined}
+                aria-invalid={hasError || undefined}
+                maxLength={maxLength}
+                defaultValue={profile[name] ?? ""}
+                placeholder={placeholder}
+                onChange={() => {
+                  if (hasError && (name === "real_name" || name === "phone")) {
+                    onClearFieldError?.(name);
+                  }
+                }}
+              />
+            </label>
+          );
+        })}
         <label className="block min-w-0 space-y-1.5">
           <span className={labelClass}>
             <Building2 size={16} className={accent} />

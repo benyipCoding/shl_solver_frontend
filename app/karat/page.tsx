@@ -35,11 +35,13 @@ import { useFetch } from "@/context/FetchContext";
 import { useVoiceRecorder } from "@/components/karat/hooks/useVoiceRecorder";
 import { useKaratSessionCreation } from "@/components/karat/hooks/useKaratSessionCreation";
 import KaratCandidateProfileModal from "@/components/karat/KaratCandidateProfileModal";
+import { hasRequiredKaratProfile } from "@/components/karat/KaratProfileFields";
 import KaratSessionQuotaNotice from "@/components/karat/KaratSessionQuotaNotice";
 import { InfoTooltip, KaratTooltip } from "@/components/karat/KaratTooltip";
 import {
   KaratAccent,
   KaratCodingStylePreference,
+  KaratCreateSessionRequest,
   KaratDomain,
   KaratHistoryItem,
   KaratInterviewLanguage,
@@ -107,41 +109,21 @@ function LobbyMicBars({ level, active }: { level: number; active: boolean }) {
   );
 }
 
-function LobbyProfileButton() {
-  const { customFetch } = useFetch();
-  const [profile, setProfile] = useState<KaratUserProfileData | null>(null);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    // Loading optional profile information must never delay starting an exam.
-    const loadSummary = async () => {
-      try {
-        const res = await customFetch("/api/karat/profile?include_options=false", {
-          cache: "no-store",
-          signal,
-        });
-        if (!res.ok) return;
-        const summary: KaratProfileOverviewResponse = await res.json();
-        if (!signal.aborted && summary?.profile) {
-          setProfile((saved) => saved ?? summary.profile);
-        }
-      } catch {
-        // Opening the editor will retry with the latest department and SPM options.
-      }
-    };
-    void loadSummary();
-    return () => controller.abort();
-  }, [customFetch]);
-
-  const hasProfile = Boolean(
-    profile?.real_name || profile?.employee_id || profile?.phone ||
-    profile?.department_id || profile?.spm_user_id
-  );
-  const buttonLabel = hasProfile
-    ? ["考生资料", profile?.real_name].filter(Boolean).join(" · ")
-    : "考生资料 / 关联SPM（选填）";
+function LobbyProfileButton({
+  profile,
+  profileLoaded,
+  onOpen,
+}: {
+  profile: KaratUserProfileData | null;
+  profileLoaded: boolean;
+  onOpen: () => void;
+}) {
+  const isComplete = hasRequiredKaratProfile(profile);
+  const buttonLabel = isComplete
+    ? ["考生资料", profile?.real_name?.trim()].filter(Boolean).join(" · ")
+    : profileLoaded
+      ? "考生资料 / 关联SPM（待完善）"
+      : "考生资料 / 关联SPM";
   const summary = [
     profile?.real_name,
     profile?.employee_id,
@@ -150,38 +132,38 @@ function LobbyProfileButton() {
   ].filter(Boolean).join(" · ");
 
   return (
-    <>
-      <KaratTooltip
-        placement="bottom"
-        title="考生资料与关联SPM"
-        content={summary || "可选填姓名、工号、手机号、公司或部门，并关联SPM（直属上级）。"}
-        maxWidthClass="max-w-[min(90vw,290px)] wrap-anywhere"
-      >
-        <button
-          type="button"
-          aria-label="编辑考生资料与关联SPM（选填）"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(true)}
-          className={`relative flex items-center gap-1.5 rounded-full border px-2 py-1.5 text-sm font-medium transition sm:px-3 sm:py-1 ${
-            hasProfile
-              ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/15 dark:text-indigo-300"
+    <KaratTooltip
+      placement="bottom"
+      title="考生资料与关联SPM"
+      content={
+        (isComplete && summary) ||
+        "开考前请填写真实姓名与手机号；可选填工号、公司或部门，外部受邀候选人请关联直属上级 SPM。"
+      }
+      maxWidthClass="max-w-[min(90vw,290px)] wrap-anywhere"
+    >
+      <button
+        type="button"
+        aria-label="编辑考生资料与关联SPM"
+        aria-haspopup="dialog"
+        onClick={onOpen}
+        className={`relative flex items-center gap-1.5 rounded-full border px-2 py-1.5 text-sm font-medium transition sm:px-3 sm:py-1 ${
+          isComplete
+            ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/15 dark:text-indigo-300"
+            : profileLoaded
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15 dark:border-amber-400/35 dark:text-amber-300"
               : "border-slate-300/80 bg-slate-100 text-slate-700 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          }`}
-        >
-          <UserCircle2 className="h-4 w-4 shrink-0" />
-          <span className="lg:hidden">资料</span>
-          <span className="hidden max-w-48 truncate lg:block xl:max-w-60">
-            {buttonLabel}
-          </span>
-          {profile && !hasProfile && (
-            <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-indigo-500" />
-          )}
-        </button>
-      </KaratTooltip>
-      {open && (
-        <KaratCandidateProfileModal onClose={() => setOpen(false)} onSaved={setProfile} />
-      )}
-    </>
+        }`}
+      >
+        <UserCircle2 className="h-4 w-4 shrink-0" />
+        <span className="lg:hidden">资料</span>
+        <span className="hidden max-w-48 truncate lg:block xl:max-w-60">
+          {buttonLabel}
+        </span>
+        {profileLoaded && !isComplete && (
+          <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-amber-500" />
+        )}
+      </button>
+    </KaratTooltip>
   );
 }
 
@@ -195,6 +177,86 @@ export default function KaratLobbyPage() {
   const [loading, setLoading] = useState(true);
   const [generatingSet, setGeneratingSet] = useState(false);
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
+  const [profileState, setProfileState] = useState<{
+    userId: number;
+    profile: KaratUserProfileData | null;
+    loaded: boolean;
+  } | null>(null);
+  const [checkingProfile, setCheckingProfile] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [pendingExamPayload, setPendingExamPayload] =
+    useState<KaratCreateSessionRequest | null>(null);
+  const summaryTaskRef = useRef<{
+    userId: number;
+    promise: Promise<KaratUserProfileData | null>;
+  } | null>(null);
+
+  const profile =
+    user && profileState?.userId === user.id ? profileState.profile : null;
+  const profileLoaded = Boolean(
+    user && profileState?.userId === user.id && profileState.loaded
+  );
+
+  useEffect(() => {
+    if (!user?.id) {
+      summaryTaskRef.current = null;
+      return;
+    }
+    const userId = user.id;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const task: {
+      userId: number;
+      promise: Promise<KaratUserProfileData | null>;
+    } = {
+      userId,
+      promise: Promise.resolve(null),
+    };
+    task.promise = (async (): Promise<KaratUserProfileData | null> => {
+      try {
+        const res = await customFetch("/api/karat/profile?include_options=false", {
+          cache: "no-store",
+          signal,
+        });
+        if (!res.ok) {
+          if (!signal.aborted) {
+            setProfileState((prev) =>
+              prev?.userId === userId ? prev : { userId, profile: null, loaded: true }
+            );
+          }
+          return null;
+        }
+        const summary: KaratProfileOverviewResponse = await res.json();
+        if (!signal.aborted && summary?.profile?.user_id === userId) {
+          setProfileState((prev) =>
+            prev?.userId === userId && hasRequiredKaratProfile(prev.profile)
+              ? prev
+              : { userId, profile: summary.profile, loaded: true }
+          );
+          return summary.profile;
+        }
+        return null;
+      } catch {
+        if (!signal.aborted) {
+          setProfileState((prev) =>
+            prev?.userId === userId ? prev : { userId, profile: null, loaded: true }
+          );
+        }
+        return null;
+      } finally {
+        if (summaryTaskRef.current === task) {
+          summaryTaskRef.current = null;
+        }
+      }
+    })();
+    summaryTaskRef.current = task;
+    return () => {
+      controller.abort();
+      if (summaryTaskRef.current === task) {
+        summaryTaskRef.current = null;
+      }
+    };
+  }, [customFetch, user?.id]);
 
   // Selected Exam Settings
   const [domain, setDomain] = useState<KaratDomain>("backend");
@@ -331,9 +393,11 @@ export default function KaratLobbyPage() {
     }
   };
 
-  const handleCreateAndEnter = (redoFromUid?: string) => {
+  const handleCreateAndEnter = async (redoFromUid?: string) => {
+    if (creating || loading || exhausted || checkingProfile) return;
     micTester.cancelRecording();
-    createSession({
+
+    const examPayload: KaratCreateSessionRequest = {
       domain,
       level,
       template_type: BETA_TEMPLATE,
@@ -347,7 +411,41 @@ export default function KaratLobbyPage() {
       evaluator_model_key: evaluatorModel || undefined,
       question_set_id: redoFromUid ? undefined : selectedQuestionSet?.id,
       redo_from_session_uid: redoFromUid,
-    });
+    };
+
+    if (hasRequiredKaratProfile(profile)) {
+      createSession(examPayload);
+      return;
+    }
+
+    let currentProfile = profile;
+    if (!profileLoaded && user?.id) {
+      const pendingTask =
+        summaryTaskRef.current?.userId === user.id
+          ? summaryTaskRef.current.promise
+          : null;
+      if (pendingTask) {
+        setCheckingProfile(true);
+        try {
+          currentProfile = await Promise.race([
+            pendingTask,
+            new Promise<null>((resolve) =>
+              window.setTimeout(() => resolve(null), 2500)
+            ),
+          ]);
+        } finally {
+          setCheckingProfile(false);
+        }
+      }
+    }
+
+    if (hasRequiredKaratProfile(currentProfile)) {
+      createSession(examPayload);
+      return;
+    }
+
+    setPendingExamPayload(examPayload);
+    setProfileModalOpen(true);
   };
 
   const handleGenerateFreshQuestionSet = async () => {
@@ -493,7 +591,16 @@ export default function KaratLobbyPage() {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-3 shrink-0">
-            {user && <LobbyProfileButton key={user.id} />}
+            {user && (
+              <LobbyProfileButton
+                profile={profile}
+                profileLoaded={profileLoaded}
+                onOpen={() => {
+                  setPendingExamPayload(null);
+                  setProfileModalOpen(true);
+                }}
+              />
+            )}
             {options?.sandbox_health && (
               <KaratTooltip
                 placement="bottom"
@@ -1159,11 +1266,11 @@ export default function KaratLobbyPage() {
 
                   {/* Right: Primary Start Exam CTA */}
                   <button
-                    onClick={() => handleCreateAndEnter()}
-                    disabled={creating || loading || exhausted}
+                    onClick={() => void handleCreateAndEnter()}
+                    disabled={creating || checkingProfile || loading || exhausted}
                     className="px-7 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-50 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition shrink-0 ml-auto"
                   >
-                    {creating ? (
+                    {creating || checkingProfile ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <ArrowRight className="w-4 h-4" />
@@ -1345,9 +1452,9 @@ export default function KaratLobbyPage() {
                                       </Link>
                                       <button
                                         onClick={() =>
-                                          handleCreateAndEnter(item.session_uid)
+                                          void handleCreateAndEnter(item.session_uid)
                                         }
-                                        disabled={creating || exhausted}
+                                        disabled={creating || checkingProfile || exhausted}
                                         title={exhausted ? "今日开考次数已用完" : "重考会用掉一次开考机会"}
                                         className="px-2.5 py-1 rounded-md bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-300 font-medium flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50"
                                       >
@@ -1545,6 +1652,27 @@ export default function KaratLobbyPage() {
           </div>
         )}
       </main>
+      {profileModalOpen && (
+        <KaratCandidateProfileModal
+          requireForExam={Boolean(pendingExamPayload)}
+          onClose={() => {
+            setProfileModalOpen(false);
+            setPendingExamPayload(null);
+          }}
+          onSaved={(updated) => {
+            setProfileState({
+              userId: updated.user_id,
+              profile: updated,
+              loaded: true,
+            });
+            if (pendingExamPayload && hasRequiredKaratProfile(updated)) {
+              const nextExam = pendingExamPayload;
+              setPendingExamPayload(null);
+              createSession(nextExam);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
