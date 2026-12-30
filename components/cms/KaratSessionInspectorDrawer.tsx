@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Ban,
   Bot,
   Check,
   CheckCircle2,
@@ -45,6 +46,8 @@ interface Props {
     candidate: KaratAdminLearnerIdentity
   ) => Promise<void> | void;
   onEditProfile?: (userId: number) => void;
+  onManageBan?: (userId: number) => void;
+  currentAdminId?: number;
   shareBusyUid?: string | null;
   exportBusyUid?: string | null;
 }
@@ -171,6 +174,8 @@ export default function KaratSessionInspectorDrawer({
   onRevokeShare,
   onExportReport,
   onEditProfile,
+  onManageBan,
+  currentAdminId,
   shareBusyUid,
   exportBusyUid,
 }: Props) {
@@ -342,7 +347,27 @@ export default function KaratSessionInspectorDrawer({
                       编辑考生资料
                     </button>
                   )}
+                  {onManageBan && s.user_id !== currentAdminId && (
+                    <button
+                      type="button"
+                      onClick={() => onManageBan(s.user_id)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-sm font-semibold transition ${
+                        s.is_exam_banned
+                          ? "border-rose-500/45 bg-rose-500/15 text-rose-700 hover:bg-rose-500/25 dark:text-rose-300"
+                          : "border-slate-300 bg-slate-100/80 text-slate-700 hover:border-rose-500 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-rose-300"
+                      }`}
+                    >
+                      <Ban size={14} />
+                      {s.is_exam_banned ? "已禁考（查看审计/解禁）" : "禁止创建新考试"}
+                    </button>
+                  )}
                 </div>
+                {s.is_exam_banned && (
+                  <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                    当前账号已禁考 · 操作人：{s.exam_banned_by_name || "管理员"}
+                    {s.exam_ban_reason ? ` · 原因：${s.exam_ban_reason}` : ""}
+                  </p>
+                )}
                 <p>
                   {s.real_name ? `@${s.username} · ` : ""}
                   {s.email} · {s.domain.toUpperCase()} / {s.level.toUpperCase()}{" "}

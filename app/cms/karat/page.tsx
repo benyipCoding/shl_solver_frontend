@@ -7,6 +7,7 @@ import {
   Activity,
   AlertTriangle,
   Award,
+  Ban,
   BookOpen,
   Bot,
   Building2,
@@ -35,6 +36,8 @@ import { useCmsAccess } from "@/components/cms/layout/AuthGuard";
 import PageHeading from "@/components/cms/PageHeading";
 import KaratAdminProfileModal from "@/components/cms/KaratAdminProfileModal";
 import KaratDailyTrendChart from "@/components/cms/KaratDailyTrendChart";
+import KaratExamBanAuditDrawer from "@/components/cms/KaratExamBanAuditDrawer";
+import KaratExamBanModal from "@/components/cms/KaratExamBanModal";
 import KaratSessionInspectorDrawer from "@/components/cms/KaratSessionInspectorDrawer";
 import KaratBankMaintenance from "@/components/cms/KaratBankMaintenance";
 import KaratQuotaRequests from "@/components/cms/KaratQuotaRequests";
@@ -113,11 +116,18 @@ function fmtDurationMin(sec: number): string {
 }
 
 function LearnerIdentity({
-  learner, onEdit,
+  learner,
+  currentAdminId,
+  onEdit,
+  onManageBan,
 }: {
   learner: KaratAdminLearnerIdentity;
+  currentAdminId: number;
   onEdit: (userId: number) => void;
+  onManageBan: (userId: number) => void;
 }) {
+  const banned = Boolean(learner.is_exam_banned);
+  const canManageBan = learner.user_id !== currentAdminId;
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -135,7 +145,34 @@ function LearnerIdentity({
         >
           <UserCog size={13} />资料
         </button>
+        {banned ? (
+          <button
+            type="button"
+            onClick={() => onManageBan(learner.user_id)}
+            title="该考生已被禁止创建新考试，点击查看操作人审计记录或解除禁考"
+            className="inline-flex items-center gap-1 rounded border border-rose-500/45 bg-rose-500/15 px-1.5 py-0.5 text-sm font-semibold text-rose-700 hover:bg-rose-500/25 dark:text-rose-300"
+          >
+            <Ban size={13} />已禁考
+          </button>
+        ) : (
+          canManageBan && (
+            <button
+              type="button"
+              onClick={() => onManageBan(learner.user_id)}
+              title="禁止该考生创建新的模拟考（进行中的考试不受影响）"
+              className="inline-flex items-center gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-sm text-slate-600 hover:border-rose-500 hover:text-rose-700 dark:border-slate-700 dark:text-slate-300 dark:hover:text-rose-300"
+            >
+              <Ban size={13} />禁考
+            </button>
+          )
+        )}
       </div>
+      {banned && (
+        <div className="text-xs font-medium text-rose-600 dark:text-rose-400">
+          已禁考（操作人：{learner.exam_banned_by_name || "管理员"}
+          {learner.exam_ban_reason ? ` · ${learner.exam_ban_reason}` : ""}）
+        </div>
+      )}
       <div className="text-sm text-teal-700 dark:text-teal-300">
         {learner.department_name && `${learner.department_name} · `}
         SPM：{learner.spm_display_name || "未关联"}
@@ -208,6 +245,7 @@ export default function KaratAdminCmsPage() {
   const [editingProfileUserId, setEditingProfileUserId] = useState<
     number | null
   >(null);
+  const [banningUserId, setBanningUserId] = useState<number | null>(null);
 
   // Overview state
   const [domainSort, setDomainSort] = useState<
@@ -231,6 +269,7 @@ export default function KaratAdminCmsPage() {
   const [phaseFilter, setPhaseFilter] = useState("");
   const [recFilter, setRecFilter] = useState("");
   const [anomalyOnly, setAnomalyOnly] = useState(false);
+  const [bannedOnly, setBannedOnly] = useState(false);
   const [sessionSort, setSessionSort] = useState<
     SortState<
       | "created_at"
@@ -290,6 +329,7 @@ export default function KaratAdminCmsPage() {
   if (phaseFilter) sessionParams.set("phase", phaseFilter);
   if (recFilter) sessionParams.set("recommendation", recFilter);
   if (anomalyOnly) sessionParams.set("anomaly_only", "true");
+  if (bannedOnly) sessionParams.set("banned_only", "true");
   if (sessionSort.sortBy) {
     sessionParams.set("sort_by", sessionSort.sortBy);
     sessionParams.set("sort_order", sessionSort.sortOrder);
@@ -530,6 +570,7 @@ export default function KaratAdminCmsPage() {
     setPhaseFilter("");
     setRecFilter("");
     setAnomalyOnly(false);
+    setBannedOnly(false);
     setSessionSort({ sortBy: "created_at", sortOrder: "desc" });
   };
 
@@ -679,6 +720,7 @@ export default function KaratAdminCmsPage() {
     modeFilter,
     redoFilter,
     anomalyOnly,
+    bannedOnly,
     spmFilter !== defaultSpmFilter ? spmFilter : "",
     departmentFilter !== "all" ? departmentFilter : "",
   ];
@@ -847,7 +889,7 @@ export default function KaratAdminCmsPage() {
       )}
 
       {/* Primary View Switcher */}
-      <div className="grid grid-cols-3 items-center border-b border-slate-200 md:flex md:gap-2 dark:border-slate-800">
+      <div className="grid grid-cols-3 items-center border-b border-slate-200 md:flex md:flex-wrap md:gap-2 dark:border-slate-800">
         {[
           { id: "overview", label: "运营洞察与体验诊断", short: "概览", icon: Activity },
           {
@@ -879,7 +921,14 @@ export default function KaratAdminCmsPage() {
             <span className="md:hidden">{t.short}</span>
           </button>
         ))}
-        <KaratQuotaRequests refreshKey={refreshKey} />
+        <div className="order-first col-span-3 mb-1 grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-2 md:order-last md:mb-0 md:ml-auto md:flex md:items-center md:gap-2">
+          <KaratExamBanAuditDrawer
+            bannedCount={filterOptions?.banned_users_count}
+            refreshKey={refreshKey}
+            onManageUser={setBanningUserId}
+          />
+          <KaratQuotaRequests refreshKey={refreshKey} />
+        </div>
       </div>
 
       {/* ===================================================================== */}
@@ -1490,7 +1539,12 @@ export default function KaratAdminCmsPage() {
                       {sortedTopLearners.map((u) => (
                         <Row key={u.user_id}>
                           <Cell data-wide className="py-2.5">
-                            <LearnerIdentity learner={u} onEdit={setEditingProfileUserId} />
+                            <LearnerIdentity
+                              learner={u}
+                              currentAdminId={currentAdminId}
+                              onEdit={setEditingProfileUserId}
+                              onManageBan={setBanningUserId}
+                            />
                           </Cell>
                           <Cell data-label="场次 (中/英)" className="py-2.5 text-right font-mono">
                             {u.total_sessions} ({u.zh_sessions}/
@@ -1698,6 +1752,20 @@ export default function KaratAdminCmsPage() {
               />
               <Filter size={14} className="text-amber-500" />
               仅看异常/摩擦场次
+            </label>
+
+            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 font-medium dark:border-slate-700 dark:bg-slate-800">
+              <input
+                type="checkbox"
+                checked={bannedOnly}
+                onChange={(e) => {
+                  setBannedOnly(e.target.checked);
+                  setPage(1);
+                }}
+                className="accent-rose-600"
+              />
+              <Ban size={14} className="text-rose-500" />
+              仅看已禁考考生
             </label>
 
             <button
@@ -2037,7 +2105,12 @@ export default function KaratAdminCmsPage() {
                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                       >
                         <Cell data-wide className="px-4 py-3">
-                          <LearnerIdentity learner={item} onEdit={setEditingProfileUserId} />
+                          <LearnerIdentity
+                            learner={item}
+                            currentAdminId={currentAdminId}
+                            onEdit={setEditingProfileUserId}
+                            onManageBan={setBanningUserId}
+                          />
                         </Cell>
                         <Cell data-wide className="px-4 py-3 md:max-w-72 md:min-w-64">
                           <div className="font-medium">
@@ -2705,8 +2778,37 @@ export default function KaratAdminCmsPage() {
           onRevokeShare={handleAdminRevokeShare}
           onExportReport={handleAdminExportReport}
           onEditProfile={setEditingProfileUserId}
+          onManageBan={setBanningUserId}
+          currentAdminId={currentAdminId}
           shareBusyUid={shareBusyUid}
           exportBusyUid={exportBusyUid}
+        />
+      )}
+
+      {/* Candidate Exam Ban & Audit Trail Modal */}
+      {banningUserId != null && (
+        <KaratExamBanModal
+          key={banningUserId}
+          targetUserId={banningUserId}
+          onClose={() => setBanningUserId(null)}
+          onUpdated={({ candidate }) => {
+            setRefreshKey((version) => version + 1);
+            setDrawerDetail((previous) =>
+              previous?.session.user_id === candidate.user_id
+                ? {
+                    ...previous,
+                    session: {
+                      ...previous.session,
+                      is_exam_banned: candidate.is_exam_banned,
+                      exam_ban_reason: candidate.exam_ban_reason,
+                      exam_banned_at: candidate.exam_banned_at,
+                      exam_banned_by_user_id: candidate.exam_banned_by_user_id,
+                      exam_banned_by_name: candidate.exam_banned_by_name,
+                    },
+                  }
+                : previous
+            );
+          }}
         />
       )}
 

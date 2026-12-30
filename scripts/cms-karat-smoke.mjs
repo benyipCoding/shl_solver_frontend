@@ -291,9 +291,10 @@ async function checkKaratAdmin(browser, url, device) {
   const supervisor = { user_id: manager.id, username: manager.username, display_name: "王经理", subordinate_count: 0 };
   const scope = [];
   const edits = [];
+  const banLogs = [];
   await context.route("**/*", (route) => {
     const request = route.request();
-    const { pathname, origin } = new URL(request.url());
+    const { pathname, origin, searchParams } = new URL(request.url());
     if (origin !== url.origin) return route.abort();
     if (!pathname.startsWith("/api/")) return route.continue();
     const reply = (data) => route.fulfill({ json: { code: 200, data } });
@@ -301,7 +302,58 @@ async function checkKaratAdmin(browser, url, device) {
     if (pathname.startsWith("/api/admin/")) calls.push(request.method() + " " + pathname);
     if (pathname.endsWith("/karat/filter-options")) {
       return reply({
-        current_admin: { ...manager, user_id: manager.id }, spms: [supervisor], departments: [department],
+        current_admin: { ...manager, user_id: manager.id },
+        spms: [supervisor],
+        departments: [department],
+        banned_users_count: session.is_exam_banned ? 1 : 0,
+      });
+    }
+    if (pathname.endsWith("/karat/exam-bans")) {
+      const view = searchParams.get("view") || "banned";
+      const banned_users = session.is_exam_banned
+        ? [{ ...session, total_sessions: 1, active_sessions: 0 }]
+        : [];
+      return reply({
+        banned_count: banned_users.length,
+        banned_users: view === "banned" ? banned_users : [],
+        logs: view === "logs" ? banLogs : [],
+        total: view === "banned" ? banned_users.length : banLogs.length,
+        page: 1,
+        page_size: 20,
+      });
+    }
+    if (pathname.endsWith("/users/2/exam-ban")) {
+      if (request.method() === "PUT") {
+        const body = request.postDataJSON();
+        const now = "2026-12-30T15:00:00Z";
+        Object.assign(session, {
+          is_exam_banned: body.banned,
+          exam_ban_reason: body.banned ? body.reason : null,
+          exam_banned_at: body.banned ? now : null,
+          exam_banned_by_user_id: body.banned ? manager.id : null,
+          exam_banned_by_name: body.banned ? supervisor.display_name : null,
+        });
+        banLogs.unshift({
+          id: banLogs.length + 1,
+          target_user_id: 2,
+          target_username: session.username,
+          target_email: session.email,
+          target_real_name: session.real_name,
+          target_phone: session.phone,
+          target_employee_id: session.employee_id,
+          target_department_name: session.department_name,
+          target_spm_display_name: session.spm_display_name,
+          operator_user_id: manager.id,
+          operator_display_name: supervisor.display_name,
+          operator_role: "karat_admin",
+          action: body.banned ? "ban" : "unban",
+          reason: body.reason,
+          created_at: now,
+        });
+      }
+      return reply({
+        candidate: { ...session, total_sessions: 1, active_sessions: 1 },
+        logs: banLogs,
       });
     }
     if (pathname.endsWith("/karat/overview") || pathname.endsWith("/karat/sessions")) {
@@ -386,6 +438,16 @@ async function checkKaratAdmin(browser, url, device) {
     assert.deepEqual(edits, [{ real_name: "张晓", employee_id: "A-010", department_id: 7, spm_user_id: 1 }]);
     await drawer.getByText(/张晓.*A-010/).waitFor();
     await drawer.getByText(/SPM：王经理/).waitFor();
+    await drawer.getByRole("button", { name: "禁止创建新考试" }).click();
+    const banModal = page.getByRole("dialog", { name: "考生开考权限与审计追溯" });
+    await banModal.getByText(/不受禁考影响/).waitFor();
+    await banModal.getByLabel(/禁考原因备注/).fill("疑似外部乱填资料");
+    await banModal.getByRole("button", { name: "确认禁止创建新考试" }).click();
+    await banModal.getByText("当前处于禁考状态").waitFor();
+    await banModal.getByText(/操作人：王经理/).waitFor();
+    await banModal.getByRole("button", { name: "关闭", exact: true }).first().click();
+    await banModal.waitFor({ state: "hidden" });
+    await drawer.getByText(/当前账号已禁考 · 操作人：王经理/).waitFor();
     await drawer.getByRole("button", { name: "开启并复制分享链接" }).click();
     await drawer.getByRole("link", { name: "预览分享页" }).waitFor();
     await drawer.getByRole("button", { name: "关闭分享" }).click();
@@ -400,6 +462,23 @@ async function checkKaratAdmin(browser, url, device) {
       assert.ok(printable.includes(text), "Missing printable report metadata: " + text);
     }
     await drawer.getByRole("button", { name: "关闭", exact: true }).click();
+    await main.getByRole("button", { name: /禁考审计.*1/ }).click();
+    const auditDrawer = page.getByRole("dialog", { name: "考生禁考管理与操作审计" });
+    await auditDrawer.getByText("张晓").waitFor();
+    await auditDrawer.getByText(/操作人：王经理/).waitFor();
+    await auditDrawer.getByRole("button", { name: "管理 / 解除禁考" }).click();
+    const unbanModal = page.getByRole("dialog", { name: "考生开考权限与审计追溯" });
+    await unbanModal.getByLabel(/解除禁考备注/).fill("已核实身份");
+    await unbanModal.getByRole("button", { name: "解除禁考（恢复开考）" }).click();
+    await unbanModal.getByText("正常可开考").waitFor();
+    await unbanModal.getByRole("button", { name: "关闭", exact: true }).first().click();
+    await unbanModal.waitFor({ state: "hidden" });
+    await auditDrawer.getByRole("button", { name: "操作审计流水", exact: true }).click();
+    await auditDrawer.getByText("禁止创建新考试").waitFor();
+    await auditDrawer.getByText("恢复开考权限").waitFor();
+    await auditDrawer.getByText("已核实身份").waitFor();
+    await auditDrawer.getByRole("button", { name: "关闭禁考审计抽屉" }).click();
+    await auditDrawer.waitFor({ state: "hidden" });
     await main.getByRole("button", { name: /题库健康度与管理|题库管理/ }).first().click();
     const bank = main.locator('[data-table="bank"]');
     await bank.getByText(title + "1", { exact: true }).first().waitFor();
@@ -411,6 +490,8 @@ async function checkKaratAdmin(browser, url, device) {
       "GET /api/admin/karat/question-sets", "GET /api/admin/karat/question-sets/maintenance",
       "GET /api/admin/karat/filter-options", "GET /api/admin/karat/quota-reset-requests",
       "GET /api/admin/karat/users/2/profile", "PUT /api/admin/karat/users/2/profile",
+      "GET /api/admin/karat/users/2/exam-ban", "PUT /api/admin/karat/users/2/exam-ban",
+      "GET /api/admin/karat/exam-bans",
       "DELETE /api/admin/karat/sessions/session-0/share", "GET /api/admin/karat/sessions/session-0/report",
     ]);
     assert.deepEqual(new Set(calls), allowed);

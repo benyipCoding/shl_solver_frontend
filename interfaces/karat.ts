@@ -53,6 +53,7 @@ export interface KaratDailySessionQuota {
   remaining: number;
   resets_at: string;
   timezone: string;
+  is_exam_banned?: boolean;
   latest_request?: {
     id: number;
     status: "pending" | "approved" | "rejected";

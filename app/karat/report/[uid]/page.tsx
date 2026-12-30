@@ -152,7 +152,7 @@ function formatDuration(sec: number): string {
 export default function KaratReportPage() {
   const params = useParams<{ uid: string }>();
   const { customFetch } = useFetch();
-  const { quotaNotice, creating: redoing, exhausted, createSession } = useKaratSessionCreation({ loadQuota: true });
+  const { quotaNotice, creating: redoing, exhausted, banned, createSession } = useKaratSessionCreation({ loadQuota: true });
 
   const [report, setReport] = useState<KaratEvaluationReport | null>(null);
   const [coachMessages, setCoachMessages] = useState<DebriefCoachMessage[]>([]);
@@ -596,7 +596,7 @@ export default function KaratReportPage() {
             {report.interview_language === "zh" && (
               <button
                 onClick={() => handleRedo("en")}
-                disabled={redoing || exhausted}
+                disabled={redoing || exhausted || banned}
                 className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
@@ -605,7 +605,7 @@ export default function KaratReportPage() {
             )}
             <button
               onClick={() => handleRedo()}
-              disabled={redoing || exhausted}
+              disabled={redoing || exhausted || banned}
               className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               {redoing ? (

@@ -170,7 +170,7 @@ function LobbyProfileButton({
 export default function KaratLobbyPage() {
   const { customFetch } = useFetch();
   const { user } = useAuth();
-  const { quotaNotice, updateQuota, creating, exhausted, createSession } = useKaratSessionCreation();
+  const { quotaNotice, updateQuota, creating, exhausted, banned, createSession } = useKaratSessionCreation();
 
   const [options, setOptions] = useState<KaratOptionsResponse | null>(null);
   const [history, setHistory] = useState<KaratHistoryItem[]>([]);
@@ -394,7 +394,7 @@ export default function KaratLobbyPage() {
   };
 
   const handleCreateAndEnter = async (redoFromUid?: string) => {
-    if (creating || loading || exhausted || checkingProfile) return;
+    if (creating || loading || exhausted || banned || checkingProfile) return;
     micTester.cancelRecording();
 
     const examPayload: KaratCreateSessionRequest = {
@@ -449,7 +449,7 @@ export default function KaratLobbyPage() {
   };
 
   const handleGenerateFreshQuestionSet = async () => {
-    if (generation.current) return;
+    if (generation.current || banned) return;
     const controller = new AbortController();
     generation.current = controller;
     const { signal } = controller;
@@ -1092,7 +1092,7 @@ export default function KaratLobbyPage() {
                     >
                       <button
                         onClick={handleGenerateFreshQuestionSet}
-                        disabled={generatingSet}
+                        disabled={generatingSet || banned}
                         aria-busy={generatingSet}
                         className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0 transition"
                       >
@@ -1267,7 +1267,7 @@ export default function KaratLobbyPage() {
                   {/* Right: Primary Start Exam CTA */}
                   <button
                     onClick={() => void handleCreateAndEnter()}
-                    disabled={creating || checkingProfile || loading || exhausted}
+                    disabled={creating || checkingProfile || loading || exhausted || banned}
                     className="px-7 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-50 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition shrink-0 ml-auto"
                   >
                     {creating || checkingProfile ? (
@@ -1275,11 +1275,13 @@ export default function KaratLobbyPage() {
                     ) : (
                       <ArrowRight className="w-4 h-4" />
                     )}
-                    {exhausted
-                      ? "今日开考次数已用完"
-                      : interviewLanguage === "zh"
-                      ? "开始全中文模拟"
-                      : "开始全英文模拟"}
+                    {banned
+                      ? "已暂停创建新考试"
+                      : exhausted
+                        ? "今日开考次数已用完"
+                        : interviewLanguage === "zh"
+                          ? "开始全中文模拟"
+                          : "开始全英文模拟"}
                   </button>
                 </div>
               </section>
@@ -1454,8 +1456,14 @@ export default function KaratLobbyPage() {
                                         onClick={() =>
                                           void handleCreateAndEnter(item.session_uid)
                                         }
-                                        disabled={creating || checkingProfile || exhausted}
-                                        title={exhausted ? "今日开考次数已用完" : "重考会用掉一次开考机会"}
+                                        disabled={creating || checkingProfile || exhausted || banned}
+                                        title={
+                                          banned
+                                            ? "当前账号已暂停创建新考试"
+                                            : exhausted
+                                              ? "今日开考次数已用完"
+                                              : "重考会用掉一次开考机会"
+                                        }
                                         className="px-2.5 py-1 rounded-md bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-300 font-medium flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50"
                                       >
                                         <RefreshCw className="w-3.5 h-3.5" />

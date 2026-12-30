@@ -10,6 +10,7 @@ export interface KaratQuotaResetRequest {
   employee_id?: string | null;
   department_name?: string | null;
   spm_display_name?: string | null;
+  is_exam_banned?: boolean;
   quota_date: string;
   sessions_today: number;
   status: "pending" | "approved" | "rejected" | "expired";
@@ -67,6 +68,11 @@ export interface KaratAdminLearnerIdentity {
   department_name?: string | null;
   spm_user_id?: number | null;
   spm_display_name?: string | null;
+  is_exam_banned?: boolean;
+  exam_ban_reason?: string | null;
+  exam_banned_at?: string | null;
+  exam_banned_by_user_id?: number | null;
+  exam_banned_by_name?: string | null;
 }
 
 export interface KaratTopLearnerItem extends KaratAdminLearnerIdentity {
@@ -404,10 +410,48 @@ export interface KaratAdminFilterOptionsResponse {
   current_admin: KaratUserProfileData;
   spms: KaratAdminSpmFilterOption[];
   departments: KaratAdminDepartmentItem[];
+  banned_users_count?: number;
 }
 
 export interface KaratAdminProfileModalResponse {
   profile: KaratUserProfileData;
   departments: KaratAdminDepartmentItem[];
   spms: KaratSpmOption[];
+}
+
+export interface KaratAdminExamBanLogItem {
+  id: number;
+  target_user_id: number;
+  target_username: string;
+  target_email: string;
+  target_real_name?: string | null;
+  target_phone?: string | null;
+  target_employee_id?: string | null;
+  target_department_name?: string | null;
+  target_spm_display_name?: string | null;
+  operator_user_id?: number | null;
+  operator_display_name: string;
+  operator_role: "superuser" | "karat_admin";
+  action: "ban" | "unban";
+  reason?: string | null;
+  created_at: string;
+}
+
+export interface KaratAdminBannedUserItem extends KaratAdminLearnerIdentity {
+  total_sessions: number;
+  active_sessions: number;
+}
+
+export interface KaratAdminUserExamBanDetailResponse {
+  candidate: KaratAdminBannedUserItem;
+  logs: KaratAdminExamBanLogItem[];
+}
+
+export interface KaratAdminExamBanAuditListResponse {
+  banned_count: number;
+  banned_users: KaratAdminBannedUserItem[];
+  logs: KaratAdminExamBanLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
 }

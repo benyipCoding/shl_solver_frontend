@@ -13,6 +13,7 @@ const resetPath = "/api/karat/session-quota/reset-requests";
 // Only approval can restore attempts within the same day.
 function mergeQuota(current: KaratDailySessionQuota | undefined, next: KaratDailySessionQuota) {
   if (!current) return next;
+  if (Boolean(current.is_exam_banned) !== Boolean(next.is_exam_banned)) return next;
   const dayChange = Date.parse(next.resets_at) - Date.parse(current.resets_at);
   if (dayChange !== 0) return dayChange > 0 ? next : current;
   const prior = current.latest_request;
@@ -32,6 +33,7 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
   const request = useRef<AbortController | null>(null);
   const notified = useRef<number | null>(null);
   const exhausted = quota?.remaining === 0;
+  const banned = Boolean(quota?.is_exam_banned);
   const pending = quota?.latest_request?.status === "pending";
 
   const updateQuota = useCallback((next?: KaratDailySessionQuota) => {
@@ -105,7 +107,7 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
   }, [quota, refreshQuota]);
 
   const requestReset = async () => {
-    if (requesting || !exhausted || pending) return;
+    if (requesting || !exhausted || pending || banned) return;
     setRequesting(true);
     try {
       const response = await customFetch(resetPath, { method: "POST" }, true);
@@ -125,7 +127,7 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
   };
 
   const createSession = (payload: KaratCreateSessionRequest) => {
-    if (creating || exhausted) return;
+    if (creating || exhausted || banned) return;
     startTransition(async () => {
       try {
         const response = await customFetch("/api/karat/sessions", {
@@ -137,6 +139,9 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
         if (!response.ok || !data.session_uid) {
           if (response.status === 429) {
             if (quota) updateQuota({ ...quota, remaining: 0 });
+            void refreshQuota();
+          } else if (response.status === 403) {
+            if (quota) updateQuota({ ...quota, is_exam_banned: true });
             void refreshQuota();
           }
           toast.error(data.error || "创建考场失败");
@@ -151,6 +156,6 @@ export function useKaratSessionCreation({ loadQuota = false } = {}) {
 
   return {
     quotaNotice: { quota, requesting, requestReset },
-    updateQuota, creating, exhausted, createSession,
+    updateQuota, creating, exhausted, banned, createSession,
   };
 }

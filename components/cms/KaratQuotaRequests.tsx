@@ -127,7 +127,7 @@ export default function KaratQuotaRequests({ refreshKey }: { refreshKey: number 
         type="button"
         aria-haspopup="dialog"
         onClick={() => { show("pending"); setOpen(true); }}
-        className="order-first col-span-3 mb-1 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold whitespace-nowrap hover:bg-slate-50 md:order-last md:mb-0 md:ml-auto dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-sm font-semibold whitespace-nowrap hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
       >
         <Inbox size={16} className="text-teal-700 dark:text-teal-400" />
         额度重置申请
@@ -202,6 +202,11 @@ export default function KaratQuotaRequests({ refreshKey }: { refreshKey: number 
                         <span className="text-sm text-slate-500 dark:text-slate-400">
                           #{item.user_id}
                         </span>
+                        {item.is_exam_banned && (
+                          <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                            已禁考
+                          </span>
+                        )}
                       </div>
                       <div className="text-sm text-slate-500 dark:text-slate-400">
                         {item.real_name ? `@${item.username} · ` : ""}

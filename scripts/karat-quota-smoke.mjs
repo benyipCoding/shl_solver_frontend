@@ -233,6 +233,16 @@ try {
   assert.ok(await button("开始全中文模拟").isEnabled());
   assert.ok(await button("Redo").isEnabled());
 
+  // Admin exam ban disables creating new exams/Redo while keeping ongoing active sessions accessible.
+  quota = { ...quota, is_exam_banned: true };
+  await page.reload();
+  await page.getByText("当前账号已暂停创建新考试", { exact: true }).waitFor();
+  assert.ok(await button("已暂停创建新考试").isDisabled());
+  assert.ok(await button("Redo").isDisabled());
+  assert.equal(await apply.count(), 0);
+  assert.equal(await page.getByRole("link", { name: "继续考试" }).getAttribute("href"), "/karat/session/active");
+  quota = { ...quota, is_exam_banned: false };
+
   quota = { ...quota, used: 5, remaining: 0 };
   await page.getByRole("link", { name: "深度复盘" }).click();
   await page.waitForURL("**/karat/report/old");
