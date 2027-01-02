@@ -94,8 +94,10 @@ export const TopBar = ({
   onToggleFairValueGaps,
   isFairValueGapsEnabled = false,
   fairValueGapCount = 0,
-  onToggleFreezeFairValueGaps,
-  frozenFairValueGapInfo = null,
+  onFreezeFairValueGapAction,
+  selectedFairValueGap = null,
+  frozenFairValueGapCount = 0,
+  frozenFairValueGapSummary = "",
   clearLines,
   isBacktestMode,
   setIsBacktestMode,
@@ -697,40 +699,52 @@ export const TopBar = ({
             </button>
             <button
               type="button"
-              onClick={onToggleFreezeFairValueGaps}
+              onClick={onFreezeFairValueGapAction}
               disabled={
-                !frozenFairValueGapInfo &&
-                (!isFairValueGapsEnabled ||
-                  fairValueGapCount === 0 ||
-                  isDataLoading ||
-                  isHistoryLoading ||
-                  Boolean(dataError) ||
-                  totalCandles === 0)
+                !selectedFairValueGap &&
+                frozenFairValueGapCount === 0
               }
               aria-label={
-                frozenFairValueGapInfo
-                  ? `解除冻结 ${frozenFairValueGapInfo.timeframe} FVG`
-                  : "冻结当前 FVG"
+                selectedFairValueGap
+                  ? selectedFairValueGap.frozen
+                    ? `解除冻结选中 ${selectedFairValueGap.sourceTimeframe || timeframe} FVG`
+                    : `冻结选中 ${timeframe} FVG`
+                  : frozenFairValueGapCount > 0
+                    ? `清空已冻结 FVG (${frozenFairValueGapSummary})`
+                    : "冻结选中 FVG"
               }
-              aria-pressed={Boolean(frozenFairValueGapInfo)}
+              aria-pressed={Boolean(
+                selectedFairValueGap?.frozen ||
+                (!selectedFairValueGap && frozenFairValueGapCount > 0)
+              )}
               className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
-                frozenFairValueGapInfo
-                  ? "border border-cyan-400/40 bg-cyan-500/20 text-cyan-100"
-                  : "text-cyan-300 hover:bg-gray-700"
+                selectedFairValueGap
+                  ? selectedFairValueGap.frozen
+                    ? "border border-amber-400/50 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
+                    : "border border-cyan-400/50 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30"
+                  : frozenFairValueGapCount > 0
+                    ? "border border-cyan-400/40 bg-cyan-500/15 text-cyan-100 hover:bg-gray-700"
+                    : "text-cyan-300 hover:bg-gray-700"
               }`}
               title={
-                frozenFairValueGapInfo
-                  ? `已冻结 ${frozenFairValueGapInfo.timeframe} 周期的 ${frozenFairValueGapInfo.count} 个 FVG 区间（切换周期仍保留，未回补区间随后续 K 线动态截断）；再次点击解除冻结并移除`
-                  : isFairValueGapsEnabled && fairValueGapCount > 0
-                    ? `冻结当前 ${timeframe} 可视区内的 ${fairValueGapCount} 个 FVG，切换至其他周期后依然保留显示`
-                    : "请先开启 FVG 且当前可视区内存在 FVG 区间，再点击冻结以跨周期保留"
+                selectedFairValueGap
+                  ? selectedFairValueGap.frozen
+                    ? `点击解除冻结当前选中的 ${selectedFairValueGap.sourceTimeframe || timeframe} FVG（快捷键 Delete 也可解冻）`
+                    : `点击单独冻结当前选中的 ${timeframe} FVG 区间，切换至其他周期后依然保留`
+                  : frozenFairValueGapCount > 0
+                    ? `已单独冻结 ${frozenFairValueGapCount} 个 FVG（${frozenFairValueGapSummary}）；点击清空全部已冻结 FVG，也可点选或右键单个区间单独解冻`
+                    : "先在图表上左键点选想要保留的单个 FVG 矩形（或直接右键该 FVG），即可单独冻结"
               }
             >
               <Snowflake size={15} />
               <span>
-                {frozenFairValueGapInfo
-                  ? `冻结 ${frozenFairValueGapInfo.timeframe}·${frozenFairValueGapInfo.count}`
-                  : "冻结"}
+                {selectedFairValueGap
+                  ? selectedFairValueGap.frozen
+                    ? `解冻 ${selectedFairValueGap.sourceTimeframe || ""}`.trim()
+                    : "冻结选中"
+                  : frozenFairValueGapCount > 0
+                    ? `已冻 ${frozenFairValueGapSummary}`
+                    : "冻结"}
               </span>
             </button>
             {canUseAutomaticDraw ? (

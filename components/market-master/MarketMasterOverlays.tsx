@@ -1,9 +1,16 @@
 import type { Dispatch, MouseEventHandler, SetStateAction } from "react";
-import { ArrowDownToLine, ArrowUpToLine, CircleX, Settings, Trash } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, CircleX, Settings, Snowflake, Trash } from "lucide-react";
 
 import { AiReviewModal } from "./AiReviewModal";
 import { IndicatorConfigModal } from "./IndicatorConfigModal";
 import { ShapeConfigModal } from "./ShapeConfigModal";
+
+type ContextMenuFvg = {
+  id: string;
+  frozen: boolean;
+  direction: "bullish" | "bearish";
+  timeframeLabel: string;
+};
 
 type ChartContextMenu = {
   x: number;
@@ -12,6 +19,8 @@ type ChartContextMenu = {
   shapeId?: string;
   /** Price under the pointer on the main chart (chart menu only). */
   price?: number | null;
+  /** Present when right-clicking directly on an FVG rectangle. */
+  fvg?: ContextMenuFvg | null;
 } | null;
 
 type PendingMenu = {
@@ -32,6 +41,9 @@ type MarketMasterOverlaysProps = {
   handleMenuCloseAll: () => void;
   handleMenuPending: (side: "Buy" | "Sell") => void;
   pendingMenu: PendingMenu;
+  frozenFairValueGapCount?: number;
+  handleMenuToggleFreezeFvg?: (zoneId: string) => void;
+  handleMenuClearAllFrozenFvgs?: () => void;
   handleMenuConfig: () => void;
   handleMenuDelete: () => void;
   handleRemoveDraftEma: (id: unknown) => void;
@@ -66,6 +78,9 @@ export function MarketMasterOverlays({
   handleMenuCloseAll,
   handleMenuPending,
   pendingMenu,
+  frozenFairValueGapCount = 0,
+  handleMenuToggleFreezeFvg,
+  handleMenuClearAllFrozenFvgs,
   handleMenuConfig,
   handleMenuDelete,
   handleRemoveDraftEma,
@@ -106,6 +121,35 @@ export function MarketMasterOverlays({
         >
           {contextMenu.kind === "chart" ? (
             <>
+            {contextMenu.fvg && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => handleMenuToggleFreezeFvg?.(contextMenu.fvg!.id)}
+                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-cyan-300 hover:bg-gray-700 hover:text-cyan-100"
+                >
+                  <Snowflake size={14} />
+                  <span>
+                    {contextMenu.fvg.frozen
+                      ? `解除冻结此 FVG (${contextMenu.fvg.timeframeLabel})`
+                      : `冻结此 FVG (${contextMenu.fvg.timeframeLabel})`}
+                  </span>
+                </button>
+                {frozenFairValueGapCount > (contextMenu.fvg.frozen ? 1 : 0) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleMenuClearAllFrozenFvgs?.()}
+                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-gray-300 hover:bg-gray-700 hover:text-white"
+                  >
+                    <Trash size={14} />
+                    <span>清空全部已冻结 FVG ({frozenFairValueGapCount})</span>
+                  </button>
+                )}
+                <div className="my-1 h-px bg-gray-700" />
+              </>
+            )}
             {(["Buy", "Sell"] as const).map((side) => {
               const kind = side === "Buy" ? pendingMenu.buyKind : pendingMenu.sellKind;
               const price = contextMenu.price;

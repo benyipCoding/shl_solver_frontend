@@ -540,14 +540,22 @@ export function MarketMasterPage() {
   const {
     isFairValueGapsEnabled,
     fairValueGapCount,
-    frozenFairValueGapInfo,
+    selectedFairValueGap,
+    frozenFairValueGapCount,
+    frozenFairValueGapSummary,
+    selectFairValueGap,
+    hitTestFairValueGap,
     toggleFairValueGaps,
-    toggleFreezeFairValueGaps,
+    toggleFreezeFairValueGapById,
+    clearAllFrozenFairValueGaps,
+    handleToolbarFreezeAction,
     updateFairValueGaps,
     clearFairValueGaps,
     resetLiveFairValueGaps,
     resetFairValueGaps,
   } = useFairValueGaps({ chartRef, seriesRef, source: getFairValueGapSource });
+  const selectedFairValueGapRef = useRef(selectedFairValueGap);
+  selectedFairValueGapRef.current = selectedFairValueGap;
   const getRevealedCandleSource = useCallback(() => ({ candles: fullDataRef.current, count: currentIndexRef.current }), []);
   const {
     automaticPenCount,
@@ -1027,10 +1035,21 @@ export function MarketMasterPage() {
     toggleFairValueGaps();
   }, [isFairValueGapsEnabled, isDataLoading, isHistoryLoading, dataError, toggleFairValueGaps]);
 
-  const handleToggleFreezeFairValueGaps = useCallback(() => {
-    if (!frozenFairValueGapInfo && (!isFairValueGapsEnabled || fairValueGapCount === 0 || isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
-    toggleFreezeFairValueGaps();
-  }, [frozenFairValueGapInfo, isFairValueGapsEnabled, fairValueGapCount, isDataLoading, isHistoryLoading, dataError, toggleFreezeFairValueGaps]);
+  const handleFreezeFairValueGapAction = useCallback(() => {
+    if (!selectedFairValueGap && frozenFairValueGapCount === 0) return;
+    if (!selectedFairValueGap?.frozen && !frozenFairValueGapCount && (isDataLoading || isHistoryLoading || dataError || !seriesRef.current)) return;
+    handleToolbarFreezeAction();
+  }, [selectedFairValueGap, frozenFairValueGapCount, isDataLoading, isHistoryLoading, dataError, handleToolbarFreezeAction]);
+
+  const handleMenuToggleFreezeFvg = useCallback((zoneId: string) => {
+    toggleFreezeFairValueGapById(zoneId);
+    setContextMenu(null);
+  }, [toggleFreezeFairValueGapById]);
+
+  const handleMenuClearAllFrozenFvgs = useCallback(() => {
+    clearAllFrozenFairValueGaps();
+    setContextMenu(null);
+  }, [clearAllFrozenFairValueGaps]);
 
   useEffect(() => {
     const minMove = 1 / Math.pow(10, priceDecimals);
@@ -1579,7 +1598,8 @@ export function MarketMasterPage() {
   const clearAllSelections = useCallback(() => {
     setSelectedShape(null);
     setSelectedIndicator(null);
-  }, [setSelectedShape, setSelectedIndicator]);
+    selectFairValueGap(null);
+  }, [setSelectedShape, setSelectedIndicator, selectFairValueGap]);
 
   const cancelPendingDrawing = useCallback(() => {
     const state = stateRef.current;
@@ -3791,6 +3811,12 @@ export function MarketMasterPage() {
               hoverType === "body" ? "move" : "grab";
           } else if (hoveredOpenEntry) {
             chartContainerRef.current.style.cursor = "pointer";
+          } else if (
+            state.mode === "idle" &&
+            param.point &&
+            hitTestFairValueGap(param.point.x, param.point.y)
+          ) {
+            chartContainerRef.current.style.cursor = "pointer";
           } else {
             chartContainerRef.current.style.cursor =
               state.mode === "draw" ? "crosshair" : "default";
@@ -3867,6 +3893,7 @@ export function MarketMasterPage() {
         hideCandleTooltip();
         setSelectedShape(hoveredShape);
         setSelectedIndicator(null);
+        selectFairValueGap(null);
         return;
       }
 
@@ -3887,6 +3914,7 @@ export function MarketMasterPage() {
       if (clickedEmaId) {
         hideCandleTooltip();
         setSelectedShape(null);
+        selectFairValueGap(null);
         setSelectedIndicator({ kind: "ema", id: clickedEmaId });
         return;
       }
@@ -3894,10 +3922,20 @@ export function MarketMasterPage() {
       if (clickedBollingerLine) {
         hideCandleTooltip();
         setSelectedShape(null);
+        selectFairValueGap(null);
         setSelectedIndicator({
           kind: "bollinger",
           id: clickedBollingerLine,
         });
+        return;
+      }
+
+      const clickedFvg = hitTestFairValueGap(param.point.x, param.point.y);
+      if (clickedFvg) {
+        hideCandleTooltip();
+        setSelectedShape(null);
+        setSelectedIndicator(null);
+        selectFairValueGap(clickedFvg.id);
         return;
       }
 
@@ -3943,6 +3981,7 @@ export function MarketMasterPage() {
         if (line.hoveredPoint !== null) {
           setSelectedShape(line);
           setSelectedIndicator(null);
+          selectFairValueGap(null);
           state.dragPointIndex = line.hoveredPoint;
           state.activeLine = line;
 
@@ -4027,10 +4066,22 @@ export function MarketMasterPage() {
         ignoreContextMenuCloseRef.current = false;
       }, 0);
 
-      const menuWidth = 220;
-      const menuHeight = 132;
+      const menuWidth = 240;
       const chartRect = chartContainerRef.current?.getBoundingClientRect();
-      const pointerPrice = chartRect ? series.coordinateToPrice(e.clientY - chartRect.top) : null;
+      const localX = chartRect ? e.clientX - chartRect.left : -1;
+      const localY = chartRect ? e.clientY - chartRect.top : -1;
+      const pointerPrice = chartRect ? series.coordinateToPrice(localY) : null;
+      const hoveredShape = stateRef.current.lines.find(
+        (l) => l.hoveredPoint !== null
+      );
+      const hitFvg =
+        !hoveredShape && chartRect
+          ? hitTestFairValueGap(localX, localY, {
+              width: chartRect.width,
+              height: chartRect.height,
+            })
+          : null;
+      const menuHeight = hitFvg ? 212 : 132;
       const x = Math.max(
         8,
         Math.min(e.clientX, window.innerWidth - menuWidth - 8)
@@ -4040,12 +4091,10 @@ export function MarketMasterPage() {
         Math.min(e.clientY, window.innerHeight - menuHeight - 8)
       );
 
-      const hoveredShape = stateRef.current.lines.find(
-        (l) => l.hoveredPoint !== null
-      );
       if (hoveredShape) {
         setSelectedShape(hoveredShape);
         setSelectedIndicator(null);
+        selectFairValueGap(null);
         setContextMenu({
           kind: "shape",
           x,
@@ -4055,11 +4104,25 @@ export function MarketMasterPage() {
         return;
       }
 
+      if (hitFvg) {
+        setSelectedShape(null);
+        setSelectedIndicator(null);
+        selectFairValueGap(hitFvg.id);
+      }
+
       setContextMenu({
         kind: "chart",
         x,
         y,
         price: pointerPrice != null && Number.isFinite(pointerPrice) && pointerPrice > 0 ? Number(pointerPrice) : null,
+        fvg: hitFvg
+          ? {
+              id: hitFvg.id,
+              frozen: Boolean(hitFvg.frozen),
+              direction: hitFvg.direction,
+              timeframeLabel: hitFvg.sourceTimeframe || timeframeRef.current,
+            }
+          : null,
       });
     };
 
@@ -4076,11 +4139,17 @@ export function MarketMasterPage() {
       )
         return;
 
-      if (e.key === "Escape" && stateRef.current.mode === "draw") {
-        cancelPendingDrawing();
-        setMode("idle");
-        stateRef.current.mode = "idle";
-        return;
+      if (e.key === "Escape") {
+        if (stateRef.current.mode === "draw") {
+          cancelPendingDrawing();
+          setMode("idle");
+          stateRef.current.mode = "idle";
+          return;
+        }
+        if (selectedFairValueGapRef.current) {
+          selectFairValueGap(null);
+          return;
+        }
       }
 
       if (e.key === "Delete" || e.key === "Backspace") {
@@ -4100,6 +4169,10 @@ export function MarketMasterPage() {
           stateRef.current.activeLine = null;
           stateRef.current.dragPointIndex = null;
           setLines([...stateRef.current.lines]);
+          return;
+        }
+        if (selectedFairValueGapRef.current?.frozen) {
+          toggleFreezeFairValueGapById(selectedFairValueGapRef.current.id);
         }
       }
     };
@@ -4205,6 +4278,9 @@ export function MarketMasterPage() {
     resetAutomaticSegmentsState,
     clearSupportResistance,
     clearFairValueGaps,
+    hitTestFairValueGap,
+    selectFairValueGap,
+    toggleFreezeFairValueGapById,
     stopAutomaticTrading,
     setSelectedIndicator,
     setSelectedShape,
@@ -6558,6 +6634,9 @@ export function MarketMasterPage() {
           sellKind: contextMenu?.price != null && pendingMarketPrice("Sell") > 0
             ? pendingOrderKind("Sell", contextMenu.price, pendingMarketPrice("Sell")) : null,
         }}
+        frozenFairValueGapCount={frozenFairValueGapCount}
+        handleMenuToggleFreezeFvg={handleMenuToggleFreezeFvg}
+        handleMenuClearAllFrozenFvgs={handleMenuClearAllFrozenFvgs}
         handleMenuConfig={handleMenuConfig}
         handleMenuDelete={handleMenuDelete}
         handleRemoveDraftEma={handleRemoveDraftEma}
@@ -6636,8 +6715,10 @@ export function MarketMasterPage() {
         onToggleFairValueGaps={handleToggleFairValueGaps}
         isFairValueGapsEnabled={isFairValueGapsEnabled}
         fairValueGapCount={fairValueGapCount}
-        onToggleFreezeFairValueGaps={handleToggleFreezeFairValueGaps}
-        frozenFairValueGapInfo={frozenFairValueGapInfo}
+        onFreezeFairValueGapAction={handleFreezeFairValueGapAction}
+        selectedFairValueGap={selectedFairValueGap}
+        frozenFairValueGapCount={frozenFairValueGapCount}
+        frozenFairValueGapSummary={frozenFairValueGapSummary}
         clearLines={clearManualLines}
         isBacktestMode={isBacktestMode}
         setIsBacktestMode={(enabled: boolean) => {

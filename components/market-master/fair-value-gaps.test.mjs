@@ -35,7 +35,8 @@ const {
   DEFAULT_FVG_MIN_GAP_ATR_RATIO,
   resolveVisibleFairValueGapBounds,
   detectVisibleFairValueGaps,
-  createFrozenFairValueGapSnapshot,
+  createFrozenFairValueGapRecord,
+  summarizeFrozenFairValueGaps,
   evaluateFrozenFairValueGaps,
   mergeFairValueGapLayers,
   areFairValueGapZonesEqual,
@@ -359,32 +360,50 @@ test("real market fixture yields valid CE midpoints and chronologically valid mi
   }
 });
 
-test("frozen H1 FVG survives switch to m15, ignores constituent formation bars, and dynamically truncates on subsequent m15 fill", () => {
+test("individually frozen H1 FVG survives switch to m15, ignores constituent formation bars, and dynamically truncates on subsequent m15 fill", () => {
   const h1 = (hour, open, high, low, close) =>
     bar(hour * 3600, open, high, low, close);
-  // H1 bullish FVG formed across 09:00 (C1), 10:00 (C2), 11:00 (C3): gap [2640, 2648], CE = 2644
+  // Two H1 bullish FVGs: user cherry-picks ONLY the second one [2640, 2648] to freeze!
   const h1Candles = [
+    h1(5, 2610, 2615, 2609, 2614),
+    h1(6, 2614, 2628, 2613, 2626),
+    h1(7, 2626, 2630, 2622, 2628), // first FVG [2615, 2622] (NOT frozen by user)
+    h1(8, 2628, 2636, 2627, 2635),
     h1(9, 2635, 2640, 2634, 2639),
     h1(10, 2639, 2652, 2638, 2650),
-    h1(11, 2650, 2654, 2648, 2652),
-    h1(12, 2652, 2655, 2649, 2653), // still unmitigated when frozen at 12:00 H1
+    h1(11, 2650, 2654, 2648, 2652), // second FVG [2640, 2648], CE = 2644 (selected & frozen)
+    h1(12, 2652, 2655, 2649, 2653),
   ];
 
-  const h1Zones = detectVisibleFairValueGaps(h1Candles, 0, h1Candles.length, {
-    minGapAtrRatio: 0,
-  });
-  assert.equal(h1Zones.length, 1);
-  assert.equal(h1Zones[0].mitigated, false);
+  const h1Zones = detectVisibleFairValueGapList(h1Candles);
+  function detectVisibleFairValueGapList(bars) {
+    return detectVisibleFairValueGaps(bars, 0, bars.length, {
+      minGapAtrRatio: 0,
+    });
+  }
+  assert.ok(h1Zones.length > 1, "expected multiple H1 FVGs before cherry-picking");
+  const targetZone = h1Zones.find(
+    (zone) => zone.lower === 2640 && zone.upper === 2648
+  );
+  assert.ok(targetZone, "expected target H1 FVG [2640, 2648]");
 
-  const snapshot = createFrozenFairValueGapSnapshot(
-    h1Zones,
+  const selectedRecord = createFrozenFairValueGapRecord(
+    targetZone,
     "H1",
     3600,
     h1Candles,
     h1Candles.length
   );
-  assert.equal(snapshot.timeframe, "H1");
-  assert.equal(snapshot.zones[0].confirmEndTime, 12 * 3600);
+  assert.equal(selectedRecord.sourceTimeframe, "H1");
+  assert.equal(selectedRecord.confirmEndTime, 12 * 3600);
+  assert.equal(summarizeFrozenFairValueGaps([selectedRecord]), "H1·1");
+
+  // Multi-timeframe summary supports cherry-picking across H4 + H1
+  const h4Record = { ...selectedRecord, id: "fvg_bullish_1_2", sourceTimeframe: "H4" };
+  assert.equal(
+    summarizeFrozenFairValueGaps([h4Record, selectedRecord, selectedRecord]),
+    "H4·1 H1·2"
+  );
 
   // Switch to m15: constituent bars inside 10:00..11:45 dipped to 2638 (<= 2640) while forming C2!
   // They must NOT falsely mitigate the H1 FVG.
@@ -400,8 +419,8 @@ test("frozen H1 FVG survives switch to m15, ignores constituent formation bars, 
     m15(12, 45, 2642, 2645, 2635, 2637), // later deeper bar must not overwrite 12:30
   ];
 
-  // Before 12:30 is revealed (up to index 5 -> 12:15): remains open on m15
-  const openOnM15 = evaluateFrozenFairValueGaps(snapshot, m15Candles, 5);
+  // Only the 1 cherry-picked H1 FVG renders on m15 (not the unselected first H1 FVG!)
+  const openOnM15 = evaluateFrozenFairValueGaps([selectedRecord], m15Candles, 5);
   assert.equal(openOnM15.length, 1);
   assert.equal(openOnM15[0].frozen, true);
   assert.equal(openOnM15[0].sourceTimeframe, "H1");
@@ -409,7 +428,7 @@ test("frozen H1 FVG survives switch to m15, ignores constituent formation bars, 
   assert.equal(openOnM15[0].mitigatedTime, null);
 
   // Once 12:30 is revealed: dynamically truncates at 12:30 m15 bar
-  const filledOnM15 = evaluateFrozenFairValueGaps(snapshot, m15Candles, m15Candles.length);
+  const filledOnM15 = evaluateFrozenFairValueGaps([selectedRecord], m15Candles, m15Candles.length);
   assert.equal(filledOnM15[0].mitigated, true);
   assert.equal(filledOnM15[0].mitigatedTime, 12 * 3600 + 30 * 60);
 });
@@ -513,4 +532,92 @@ test("primitive projects cross-timeframe timestamps via windowCandles and render
   primitive.paneViews()[1].renderer().draw(target);
   assert.ok(texts.includes("❄ m15 FVG ↑"));
   assert.ok(texts.includes("m15 CE"));
+});
+
+test("primitive hitTest prefers inner LTF FVG over outer HTF FVG and draws corner anchors when selected", () => {
+  const outerH1 = {
+    id: "fvg_bullish_h1_outer",
+    direction: "bullish",
+    startTime: 10,
+    impulseTime: 11,
+    confirmTime: 12,
+    mitigatedTime: null,
+    lower: 2630,
+    upper: 2660,
+    ce: 2645,
+    mitigated: false,
+    atrRatio: 2.0,
+    frozen: true,
+    sourceTimeframe: "H1",
+  };
+  const innerM15 = {
+    id: "fvg_bullish_m15_inner",
+    direction: "bullish",
+    startTime: 20,
+    impulseTime: 21,
+    confirmTime: 22,
+    mitigatedTime: null,
+    lower: 2640,
+    upper: 2648,
+    ce: 2644,
+    mitigated: false,
+    atrRatio: 1.1,
+  };
+
+  let updateCalls = 0;
+  const xByTime = { 10: 100, 20: 300 };
+  const primitive = new FairValueGapsPrimitive([outerH1, innerM15]);
+  primitive.attached({
+    chart: {
+      timeScale: () => ({
+        timeToCoordinate: (t) => xByTime[t] ?? null,
+        getVisibleRange: () => ({ from: 1, to: 50 }),
+        width: () => 800,
+      }),
+    },
+    // y(2660)=160, y(2630)=280 -> outer box [100..800] x [160..280]
+    // y(2648)=208, y(2640)=240 -> inner box [300..800] x [208..240]
+    series: { priceToCoordinate: (p) => (2700 - p) * 4 },
+    requestUpdate() { updateCalls += 1; },
+  });
+
+  // Clicking inside the smaller inner m15 box selects innerM15, not outerH1
+  assert.equal(primitive.findZoneAtPoint(400, 220, { width: 800, height: 600 })?.id, "fvg_bullish_m15_inner");
+  // Clicking in the outer H1 box outside innerM15 selects outerH1
+  assert.equal(primitive.findZoneAtPoint(180, 180, { width: 800, height: 600 })?.id, "fvg_bullish_h1_outer");
+  // Clicking empty space returns null
+  assert.equal(primitive.findZoneAtPoint(50, 50, { width: 800, height: 600 }), null);
+
+  // Selecting outerH1 triggers repaint and draws 4 corner anchor squares
+  const beforeSelect = updateCalls;
+  primitive.setSelectedZoneId("fvg_bullish_h1_outer");
+  assert.equal(updateCalls, beforeSelect + 1);
+
+  const anchorSquares = [];
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    globalAlpha: 1,
+    lineWidth: 1,
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    save() {},
+    restore() {},
+    setLineDash() {},
+    fillRect() {},
+    strokeRect() {},
+    beginPath() {},
+    rect(x, y, w, h) { anchorSquares.push({ x, y, w, h }); },
+    fill() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    measureText(text) { return { width: text.length * 6 }; },
+    fillText() {},
+  };
+  primitive.paneViews()[1].renderer().draw({
+    useMediaCoordinateSpace: (cb) => cb({ context: ctx, mediaSize: { width: 800, height: 600 } }),
+  });
+  assert.equal(anchorSquares.length, 4);
 });

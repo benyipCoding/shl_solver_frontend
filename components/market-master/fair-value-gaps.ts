@@ -31,7 +31,7 @@ export type FairValueGapZone = {
   mitigated: boolean;
   /** Gap size divided by local ATR (0 when ATR is zero/unavailable). */
   atrRatio: number;
-  /** True when this zone comes from a frozen cross-timeframe snapshot. */
+  /** True when this individual zone has been frozen by the user. */
   frozen?: boolean;
   /** Source timeframe label (e.g. "H1") when frozen. */
   sourceTimeframe?: string;
@@ -44,12 +44,6 @@ export type FrozenFairValueGapRecord = FairValueGapZone & {
   confirmEndTime: number;
   /** Mitigation timestamp already reached at freeze time, or null if open when frozen. */
   initialMitigatedTime: number | null;
-};
-
-export type FrozenFairValueGapSnapshot = {
-  timeframe: string;
-  timeframeSeconds: number;
-  zones: FrozenFairValueGapRecord[];
 };
 
 export type FairValueGapOptions = {
@@ -279,61 +273,66 @@ export function detectVisibleFairValueGaps(
 }
 
 /**
- * Captures currently detected FVG zones into an immutable cross-timeframe snapshot.
- * Records C3's exclusive close boundary (`confirmEndTime`) so constituent lower-timeframe
- * candles inside C1..C3 never falsely trigger mitigation after switching timeframes.
+ * Freezes a single FVG zone with its source timeframe and C3 close boundary (`confirmEndTime`)
+ * so constituent lower-timeframe bars inside C1..C3 never falsely trigger mitigation.
  */
-export function createFrozenFairValueGapSnapshot(
-  zones: readonly FairValueGapZone[],
+export function createFrozenFairValueGapRecord(
+  zone: FairValueGapZone,
   timeframe: string,
   timeframeSeconds: number,
   sourceCandles: readonly { time: number }[] = [],
   revealedCount = sourceCandles.length
-): FrozenFairValueGapSnapshot {
+): FrozenFairValueGapRecord {
   const safeSeconds = Math.max(60, Math.floor(Number(timeframeSeconds) || 3600));
   const limit = Math.max(0, Math.min(sourceCandles.length, Math.floor(revealedCount)));
-
-  const records: FrozenFairValueGapRecord[] = zones.map((zone) => {
-    const confirmIdx = findExactTimeIndex(sourceCandles, limit, zone.confirmTime);
-    const nextOpen =
-      confirmIdx >= 0 && confirmIdx + 1 < limit
-        ? sourceCandles[confirmIdx + 1]?.time
-        : undefined;
-    const confirmEndTime = backtestBarEnd(zone.confirmTime, safeSeconds, nextOpen);
-    return {
-      ...zone,
-      frozen: true,
-      sourceTimeframe: timeframe,
-      confirmEndTime,
-      initialMitigatedTime: zone.mitigated ? zone.mitigatedTime : null,
-    };
-  });
+  const confirmIdx = findExactTimeIndex(sourceCandles, limit, zone.confirmTime);
+  const nextOpen =
+    confirmIdx >= 0 && confirmIdx + 1 < limit
+      ? sourceCandles[confirmIdx + 1]?.time
+      : undefined;
+  const confirmEndTime = backtestBarEnd(zone.confirmTime, safeSeconds, nextOpen);
 
   return {
-    timeframe,
-    timeframeSeconds: safeSeconds,
-    zones: records,
+    ...zone,
+    frozen: true,
+    sourceTimeframe: timeframe,
+    confirmEndTime,
+    initialMitigatedTime: zone.mitigated ? zone.mitigatedTime : null,
   };
 }
 
 /**
- * Evaluates frozen FVG zones against the active timeframe's candles up to `evaluationEnd`:
+ * Compact summary string for toolbar display, e.g. "H1·2" or "H4·1, H1·1".
+ */
+export function summarizeFrozenFairValueGaps(
+  records: readonly FrozenFairValueGapRecord[]
+): string {
+  if (!records.length) return "";
+  const counts = new Map<string, number>();
+  for (const record of records) {
+    counts.set(record.sourceTimeframe, (counts.get(record.sourceTimeframe) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([tf, count]) => `${tf}·${count}`).join(" ");
+}
+
+/**
+ * Evaluates individually frozen FVG records against the active timeframe's candles up to `evaluationEnd`:
  * - Zones unmitigated when frozen remain open until a subsequent candle (`time >= confirmEndTime`)
  *   fully penetrates the opposite boundary, dynamically truncating at that candle.
  * - Zones already mitigated when frozen refine their truncation timestamp to the exact finer-timeframe
  *   candle when available, falling back to `initialMitigatedTime` if older bars are paged out.
  */
 export function evaluateFrozenFairValueGaps(
-  snapshot: FrozenFairValueGapSnapshot | null,
+  records: readonly FrozenFairValueGapRecord[],
   candles: readonly FairValueGapCandle[],
   evaluationEnd: number
 ): FairValueGapZone[] {
-  if (!snapshot || !snapshot.zones.length) return [];
+  if (!records.length) return [];
   const end = Number.isFinite(evaluationEnd)
     ? Math.max(0, Math.min(candles.length, Math.floor(evaluationEnd)))
     : 0;
 
-  return snapshot.zones.map((record) => {
+  return records.map((record) => {
     let mitigatedTime: number | null = null;
 
     if (end > 0) {
@@ -351,8 +350,6 @@ export function evaluateFrozenFairValueGaps(
         }
       }
 
-      // If history between confirmEndTime and initialMitigatedTime is paged out on a finer
-      // timeframe, preserve the known mitigation once the evaluated range reaches it.
       if (
         mitigatedTime === null &&
         record.initialMitigatedTime !== null &&
@@ -384,23 +381,27 @@ export function evaluateFrozenFairValueGaps(
 }
 
 /**
- * Merges frozen HTF zones and live current-timeframe zones into one render list.
- * Deduplicates matching zone IDs when viewing the same timeframe that was frozen.
+ * Merges individually frozen zones and live current-timeframe zones into one render list.
+ * Deduplicates matching zone IDs so a frozen zone on its own source timeframe is not painted twice.
  */
 export function mergeFairValueGapLayers(
   frozenZones: readonly FairValueGapZone[],
   liveZones: readonly FairValueGapZone[],
-  currentTimeframe: string
+  currentTimeframe?: string
 ): FairValueGapZone[] {
   if (!frozenZones.length) return [...liveZones];
   if (!liveZones.length) return [...frozenZones];
 
   const frozenIds = new Set(
     frozenZones
-      .filter((zone) => zone.sourceTimeframe === currentTimeframe)
+      .filter(
+        (zone) => !currentTimeframe || zone.sourceTimeframe === currentTimeframe
+      )
       .map((zone) => zone.id)
   );
-  if (!frozenIds.size) return [...frozenZones, ...liveZones];
+  // Also deduplicate by exact ID in case any ID matches directly.
+  for (const zone of frozenZones) frozenIds.add(zone.id);
+
   return [
     ...frozenZones,
     ...liveZones.filter((zone) => !frozenIds.has(zone.id)),
