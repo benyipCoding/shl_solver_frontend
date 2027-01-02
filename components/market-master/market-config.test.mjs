@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 const source = fs.readFileSync(new URL("./market-config.ts", import.meta.url), "utf8");
@@ -196,4 +198,256 @@ test("MACD data is swapped with the crosshair hidden, then the synced crosshair 
   calls.length = 0;
   replaceMacdSeriesData({ chart, hist: null, line, signal, data, histColors: {} });
   assert.deepEqual(calls, []);
+});
+
+test("legend defaults to the latest candle when not hovering and on backtest next-candle steps", () => {
+  const candles = [
+    { time: 1710403200, open: 2150.1, high: 2155.4, low: 2148.2, close: 2153.0, volume: 100 },
+    { time: 1710417600, open: 2153.0, high: 2160.8, low: 2151.5, close: 2158.6, volume: 150 },
+    { time: 1710432000, open: 2158.6, high: 2165.2, low: 2156.9, close: 2162.4, volume: 210 },
+  ];
+  const exactCandleIndex = (list, time) => list.findIndex((item) => item.time === time);
+  let latestLegend = null;
+  let clearedMain = 0;
+  let clearedSub = 0;
+  let clearedVol = 0;
+  const context = {
+    exactCandleIndex,
+    indConfigRef: { current: createDefaultIndicatorConfig() },
+    currentIndexRef: { current: 2 },
+    fullDataRef: { current: candles },
+    indicatorOffsetRef: { current: 0 },
+    fullMacdDataRef: { current: [] },
+    fullEmaDataRef: { current: {} },
+    fullBollingerDataRef: { current: [] },
+    stateRef: { current: { isHovering: false, lastHoveredTime: null, mode: "idle", dragPointIndex: null, lines: [] } },
+    setLegendData: (value) => {
+      latestLegend = value;
+    },
+    isSyncingCrosshairRef: { current: false },
+    chartViewportSyncRef: { current: false },
+    chartRef: { current: { clearCrosshairPosition: () => { clearedMain += 1; } } },
+    subChartRef: { current: { clearCrosshairPosition: () => { clearedSub += 1; } } },
+    volumeChartRef: { current: { clearCrosshairPosition: () => { clearedVol += 1; } } },
+    seriesRef: { current: { update() {} } },
+    volumeSeriesRef: { current: null },
+    macdLineSeriesRef: { current: null },
+    markerTradesRef: { current: [] },
+    tradesRef: { current: [] },
+    pendingOrdersRef: { current: [] },
+    chartContainerRef: { current: null },
+    magnetRef: { current: false },
+    resolveTradeMarkerHit: () => null,
+    tradeConnection: { setTrade() {} },
+    focusedTrade: () => null,
+    chart: { timeScale: () => ({ coordinateToTime: () => null }) },
+    series: { coordinateToPrice: () => 2150, priceToCoordinate: () => 50 },
+    restartingBacktestRef: { current: false },
+    backtestSampleRef: { current: null },
+    totalCandlesRef: { current: candles.length },
+    isReplayModeRef: { current: false },
+    loadedOffsetRef: { current: 0 },
+    isDataLoadingRef: { current: false },
+    replayEndCurrentIndexRef: { current: 0 },
+    KLINE_FORWARD_PREFETCH_BARS: 400,
+    automaticRunRef: { current: null },
+    chartWindowRef: { current: { from: 0, to: 2 } },
+    CHART_WINDOW_BARS: 2000,
+    indConfig: createDefaultIndicatorConfig(),
+    sessionBreaksPrimitiveRef: { current: null },
+    sessionBreaksEnabledRef: { current: false },
+    timeframeRef: { current: "H4" },
+    timeframeSeconds: () => 14400,
+    settleClosedTrades() {},
+    fillPendingOrdersRef: { current() {} },
+    updateLiquidityOverlay() {},
+    updateFairValueGaps() {},
+    updateAutomaticPensAfterCandle() {},
+    updateAutomaticSegmentsAfterCandle() {},
+    canPersistBacktestTrades: () => false,
+    setCurrentIndex: (next) => {
+      context.currentIndexRef.current = next;
+      updateLegend();
+    },
+  };
+
+  const updateLegend = pageHandler("updateLegend", context);
+  context.updateLegend = updateLegend;
+
+  // 1. Initially (no hovered candle), legend shows the latest revealed candle (index 1).
+  updateLegend();
+  assert.equal(latestLegend.time, candles[1].time);
+  assert.equal(latestLegend.close, candles[1].close);
+
+  // 2. Hovering an older candle (index 0) via user pointer event displays that candle.
+  let mainCrosshairHandler;
+  function findMainCrosshair(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(pageAst) === "crosshairMoveHandler" && !mainCrosshairHandler) {
+      mainCrosshairHandler = node.initializer.getText(pageAst);
+    }
+    ts.forEachChild(node, findMainCrosshair);
+  }
+  findMainCrosshair(pageAst);
+  assert.ok(mainCrosshairHandler, "missing crosshairMoveHandler");
+  const onCrosshairMove = vm.runInNewContext(
+    ts.transpileModule(`(${mainCrosshairHandler})`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2020 },
+    }).outputText,
+    { ...target.exports, ...context }
+  );
+
+  onCrosshairMove({ time: candles[0].time, point: { x: 20, y: 30 }, sourceEvent: { clientX: 20 } });
+  assert.equal(context.stateRef.current.isHovering, true);
+  assert.equal(latestLegend.time, candles[0].time);
+  assert.equal(latestLegend.close, candles[0].close);
+
+  // 3. Moving pointer off candles (empty chart margin or mouse leave -> no param.time) reverts to latest candle.
+  onCrosshairMove({ point: { x: 500, y: 30 }, sourceEvent: { clientX: 500 } });
+  assert.equal(context.stateRef.current.isHovering, false);
+  assert.equal(context.stateRef.current.lastHoveredTime, null);
+  assert.equal(latestLegend.time, candles[1].time);
+  assert.equal(latestLegend.close, candles[1].close);
+
+  // 4. Synthetic chart refresh echo while not hovering does not hijack legend away from latest candle.
+  onCrosshairMove({ time: candles[0].time, point: { x: 20, y: 30 } });
+  assert.equal(context.stateRef.current.isHovering, false);
+  assert.equal(latestLegend.time, candles[1].time);
+
+  // 5. In bar-by-bar backtest mode, even if pointer was hovering candle[0], triggering next candle
+  //    clears hover state/crosshairs and immediately displays the newly revealed latest candle (index 2).
+  onCrosshairMove({ time: candles[0].time, point: { x: 20, y: 30 }, sourceEvent: { clientX: 20 } });
+  assert.equal(latestLegend.time, candles[0].time);
+
+  const handleNextCandle = pageHandler("handleNextCandle", context);
+  handleNextCandle();
+  assert.equal(context.currentIndexRef.current, 3);
+  assert.equal(context.stateRef.current.isHovering, false);
+  assert.equal(context.stateRef.current.lastHoveredTime, null);
+  assert.equal(clearedMain, 1);
+  assert.equal(clearedSub, 1);
+  assert.equal(clearedVol, 1);
+  assert.equal(latestLegend.time, candles[2].time);
+  assert.equal(latestLegend.open, candles[2].open);
+  assert.equal(latestLegend.close, candles[2].close);
+});
+
+test("MarketWorkspace top-left legend renders K-line time along with symbol and OHLC values", () => {
+  const workspaceSource = fs.readFileSync(new URL("./MarketWorkspace.tsx", import.meta.url), "utf8");
+  const Empty = () => null;
+  const workspaceModule = { exports: {} };
+  const stubs = {
+    react: { ...React, default: React },
+    "react/jsx-runtime": {
+      jsx: (type, props, key) => React.createElement(type, key !== undefined ? { ...props, key } : props),
+      jsxs: (type, props, key) => React.createElement(type, key !== undefined ? { ...props, key } : props),
+      Fragment: React.Fragment,
+    },
+    "./market-config": target.exports,
+    "./TradeHistory": { TradeHistory: Empty },
+    "./TradeTerminal": { TradeTerminal: Empty },
+    "./BrokerTradeTerminal": { BrokerTradeTerminal: Empty },
+    "@/hooks/useChartPaneHeights": {
+      useChartPaneHeights: () => ({
+        draggingPane: null,
+        endPaneResize() {},
+        heights: {},
+        movePaneResize() {},
+        paneRef: () => () => {},
+        resetPaneHeight() {},
+        startPaneResize: () => () => {},
+      }),
+    },
+  };
+  vm.runInNewContext(
+    ts.transpileModule(workspaceSource, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+        jsx: ts.JsxEmit.React,
+      },
+    }).outputText,
+    {
+      React,
+      exports: workspaceModule.exports,
+      module: workspaceModule,
+      require: (id) => {
+        if (id in stubs) return stubs[id];
+        throw new Error(`unexpected require ${id}`);
+      },
+    }
+  );
+  const { MarketWorkspace } = workspaceModule.exports;
+  const html = renderToStaticMarkup(
+    React.createElement(MarketWorkspace, {
+      bottomPanelHeight: 200,
+      canPlaceOrder: true,
+      candleTooltip: null,
+      candleTooltipElRef: { current: null },
+      chartContainerRef: { current: null },
+      currentPrice: 2158.6,
+      dataError: "",
+      drawType: "line",
+      formatValue: (v) => Number(v).toFixed(2),
+      handleAIReview() {},
+      handleCloseMarket() {},
+      onManageTrade() {},
+      onLocateTrade() {},
+      focusedTradeId: null,
+      handleCloseAll() {},
+      openTradeCount: 0,
+      handlePlaceOrder() {},
+      hideCandleTooltip() {},
+      indConfig: createDefaultIndicatorConfig(),
+      isBottomPanelOpen: false,
+      isDataLoading: false,
+      isHistoryLoading: false,
+      isMaximized: false,
+      isRightPanelOpen: false,
+      layoutRef: { current: null },
+      legendData: {
+        time: 1710417600, // 2024-03-14 12:00 UTC
+        open: 2153.0,
+        high: 2160.8,
+        low: 2151.5,
+        close: 2158.6,
+        volume: 150,
+        emas: [],
+        bollinger: null,
+        macd: 0,
+        signal: 0,
+        hist: 0,
+      },
+      mainColumnRef: { current: null },
+      mode: "idle",
+      orderUnits: 1,
+      priceDecimals: 2,
+      rightPanelWidth: 360,
+      riskInputStep: "0.1",
+      setIsBottomPanelOpen() {},
+      setIsRightPanelOpen() {},
+      setOrderUnits() {},
+      setSlDistance() {},
+      setSlEnabled() {},
+      setTpDistance() {},
+      setTpEnabled() {},
+      slDistance: 10,
+      slEnabled: false,
+      startBottomPanelResize() {},
+      startRightPanelResize() {},
+      subChartContainerRef: { current: null },
+      volumeChartContainerRef: { current: null },
+      symbol: "XAU/USD",
+      toggleTradeVisibility() {},
+      totalCandles: 100,
+      tpDistance: 20,
+      tpEnabled: false,
+      trades: [],
+    })
+  );
+  assert.match(html, /XAU\/USD/);
+  assert.match(html, /2024-03-14 12:00/);
+  assert.match(html, /2153\.00/);
+  assert.match(html, /2160\.80/);
+  assert.match(html, /2151\.50/);
+  assert.match(html, /2158\.60/);
 });

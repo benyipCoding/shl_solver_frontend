@@ -22,6 +22,7 @@ import type { PendingOrder } from "./pending-orders";
 import { useChartPaneHeights } from "@/hooks/useChartPaneHeights";
 
 type LegendData = {
+  time?: Time | number;
   open: number;
   high: number;
   low: number;
@@ -245,55 +246,79 @@ export function MarketWorkspace({
               {dataError}
             </div>
           )}
-          {legendData && (
-            <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-2 overflow-hidden rounded border border-gray-700/50 bg-gray-900/70 px-2.5 py-2 font-mono text-xs backdrop-blur-sm sm:left-4 sm:top-3 sm:gap-4 sm:px-3 sm:text-sm">
-              <div className="font-semibold tracking-wider text-gray-400">
-                {symbol}
-              </div>
-              <div className="flex gap-2 border-r border-gray-600 pr-2 text-gray-400 sm:gap-3 sm:pr-4">
-                {CANDLE_TOOLTIP_OHLC_LABELS.map(({ key, label }) => (
-                  <span key={key} className={key === "close" ? "" : "hidden sm:inline"}>
-                    {label[0]}{" "}
-                    <span
-                      className={
-                        legendData.close >= legendData.open
-                          ? "text-emerald-400"
-                          : "text-red-400"
-                      }
-                    >
-                      {formatValue(legendData[key])}
-                    </span>
-                  </span>
-                ))}
-              </div>
-              <div className="hidden gap-3 sm:flex">
-                {legendData.emas.map((ema) => (
-                  <div
-                    key={`${ema.period}-${ema.color}`}
-                    className="font-semibold drop-shadow-md"
-                    style={{ color: ema.color }}
-                  >
-                    EMA({ema.period}): {formatValue(ema.value)}
+          {legendData && (() => {
+            const legendTime =
+              legendData.time != null
+                ? formatCandleTooltipTime(legendData.time)
+                : "";
+            const hasOverlayIndicators =
+              legendData.emas.length > 0 || Boolean(legendData.bollinger);
+            return (
+              <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden rounded border border-gray-700/50 bg-gray-900/70 px-2.5 py-2 font-mono text-xs backdrop-blur-sm sm:left-4 sm:top-3 sm:gap-x-4 sm:px-3 sm:text-sm">
+                <div className="font-semibold tracking-wider text-gray-400">
+                  {symbol}
+                </div>
+                {legendTime && (
+                  <div className="whitespace-nowrap border-r border-gray-600 pr-2 text-gray-300 sm:pr-4">
+                    {legendTime}
                   </div>
-                ))}
-                {legendData.bollinger && (
-                  <div className="flex gap-2 font-semibold">
-                    <span style={{ color: legendData.bollinger.upperColor }}>
-                      BOLL({legendData.bollinger.period},
-                      {legendData.bollinger.standardDeviation}) U:
-                      {formatValue(legendData.bollinger.upper)}
+                )}
+                <div
+                  className={`flex gap-2 text-gray-400 sm:gap-3 ${
+                    hasOverlayIndicators
+                      ? "sm:border-r sm:border-gray-600 sm:pr-4"
+                      : ""
+                  }`}
+                >
+                  {CANDLE_TOOLTIP_OHLC_LABELS.map(({ key, label }) => (
+                    <span
+                      key={key}
+                      className={key === "close" ? "" : "hidden sm:inline"}
+                    >
+                      {label[0]}{" "}
+                      <span
+                        className={
+                          legendData.close >= legendData.open
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }
+                      >
+                        {formatValue(legendData[key])}
+                      </span>
                     </span>
-                    <span style={{ color: legendData.bollinger.middleColor }}>
-                      M:{formatValue(legendData.bollinger.middle)}
-                    </span>
-                    <span style={{ color: legendData.bollinger.lowerColor }}>
-                      L:{formatValue(legendData.bollinger.lower)}
-                    </span>
+                  ))}
+                </div>
+                {hasOverlayIndicators && (
+                  <div className="hidden gap-3 sm:flex">
+                    {legendData.emas.map((ema) => (
+                      <div
+                        key={`${ema.period}-${ema.color}`}
+                        className="font-semibold drop-shadow-md"
+                        style={{ color: ema.color }}
+                      >
+                        EMA({ema.period}): {formatValue(ema.value)}
+                      </div>
+                    ))}
+                    {legendData.bollinger && (
+                      <div className="flex gap-2 font-semibold">
+                        <span style={{ color: legendData.bollinger.upperColor }}>
+                          BOLL({legendData.bollinger.period},
+                          {legendData.bollinger.standardDeviation}) U:
+                          {formatValue(legendData.bollinger.upper)}
+                        </span>
+                        <span style={{ color: legendData.bollinger.middleColor }}>
+                          M:{formatValue(legendData.bollinger.middle)}
+                        </span>
+                        <span style={{ color: legendData.bollinger.lowerColor }}>
+                          L:{formatValue(legendData.bollinger.lower)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {mode === "draw" && (
             <div className="pointer-events-none absolute left-4 top-12 z-10 rounded-full border border-blue-500 bg-blue-600/20 px-3 py-1.5 text-xs text-blue-400">

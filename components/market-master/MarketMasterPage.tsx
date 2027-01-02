@@ -1701,11 +1701,16 @@ export function MarketMasterPage() {
     applyIndicatorSelectionStyles();
   }, [indConfig, applyIndicatorSelectionStyles]);
 
-  const updateLegend = useCallback((hoveredTime, configOverride = null) => {
+  const updateLegend = useCallback((hoveredTime?: Time | null, configOverride = null) => {
     const activeConfig = configOverride || indConfigRef.current;
     let index = currentIndexRef.current - 1;
-    const timeToUse = hoveredTime || stateRef.current.lastHoveredTime;
-    if (timeToUse) {
+    const timeToUse =
+      hoveredTime !== undefined
+        ? hoveredTime
+        : stateRef.current.isHovering
+          ? stateRef.current.lastHoveredTime
+          : null;
+    if (timeToUse != null) {
       const foundIndex = exactCandleIndex(fullDataRef.current, timeToUse);
       if (foundIndex !== -1 && foundIndex < currentIndexRef.current)
         index = foundIndex;
@@ -1762,7 +1767,7 @@ export function MarketMasterPage() {
       return;
     }
 
-    updateLegend(stateRef.current.lastHoveredTime);
+    updateLegend();
   }, [currentIndex, symbol, timeframe, updateLegend, indConfig, isDataLoading, realtimeRevision]);
 
   const focusLatestCandles = useCallback((dataOverride: any[] = []) => {
@@ -2497,6 +2502,13 @@ export function MarketMasterPage() {
       earliestUnixRef.current = null;
       latestUnixRef.current = null;
       realtimeHasMoreHistoryRef.current = true;
+      if (typeof stateRef !== "undefined" && stateRef.current) {
+        stateRef.current.isHovering = false;
+        stateRef.current.lastHoveredTime = null;
+      }
+      if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+      if (typeof subChartRef !== "undefined") subChartRef.current?.clearCrosshairPosition?.();
+      if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
       setLegendData(null);
 
       if (seriesRef.current) {
@@ -2571,6 +2583,13 @@ export function MarketMasterPage() {
       earliestUnixRef.current = null;
       latestUnixRef.current = null;
       realtimeHasMoreHistoryRef.current = true;
+      if (typeof stateRef !== "undefined" && stateRef.current) {
+        stateRef.current.isHovering = false;
+        stateRef.current.lastHoveredTime = null;
+      }
+      if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+      if (typeof subChartRef !== "undefined") subChartRef.current?.clearCrosshairPosition?.();
+      if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
       setLegendData(null);
       loadedMarketRef.current = { symbol: "", timeframe: "" };
       setInstrumentContext({
@@ -2814,6 +2833,13 @@ export function MarketMasterPage() {
       const initialBalance = Number(detail.initial_balance ?? INITIAL_BACKTEST_BALANCE);
       resetBacktestAccount(Number.isFinite(initialBalance) ? initialBalance : INITIAL_BACKTEST_BALANCE);
       disableAutomaticDrawings();
+      if (typeof stateRef !== "undefined" && stateRef.current) {
+        stateRef.current.isHovering = false;
+        stateRef.current.lastHoveredTime = null;
+      }
+      if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+      if (typeof subChartRef !== "undefined") subChartRef.current?.clearCrosshairPosition?.();
+      if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
       currentIndexRef.current = startCurrent;
       setCurrentIndex(startCurrent);
       setReplayBounds({ startCurrent, endCurrent });
@@ -2959,6 +2985,13 @@ export function MarketMasterPage() {
               : `session-${Date.now()}`;
           resetBacktestAccount();
           disableAutomaticDrawings();
+          if (typeof stateRef !== "undefined" && stateRef.current) {
+            stateRef.current.isHovering = false;
+            stateRef.current.lastHoveredTime = null;
+          }
+          if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+          if (typeof subChartRef !== "undefined") subChartRef.current?.clearCrosshairPosition?.();
+          if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
           applyCandlePage(page, data, {
             shouldReplace: true,
             shouldFitContent: true,
@@ -3056,6 +3089,13 @@ export function MarketMasterPage() {
       setIsPlaying(false);
       disableAutomaticDrawings();
       clearClosedTradeMarkers();
+      if (typeof stateRef !== "undefined" && stateRef.current) {
+        stateRef.current.isHovering = false;
+        stateRef.current.lastHoveredTime = null;
+      }
+      if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+      if (typeof subChartRef !== "undefined") subChartRef.current?.clearCrosshairPosition?.();
+      if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
       void restoreLatestWindow();
       return;
     }
@@ -3303,7 +3343,7 @@ export function MarketMasterPage() {
 
     applyIndicatorSelectionStyles(nextConfig);
 
-    updateLegend(stateRef.current.lastHoveredTime, nextConfig);
+    updateLegend(undefined, nextConfig);
   };
 
   // ================= 1. 初始化主图表与全量交互逻辑 =================
@@ -3444,35 +3484,39 @@ export function MarketMasterPage() {
         ? tradesRef.current.find((trade) => String(trade.id) === hoveredMarker.tradeId)
         : null;
       tradeConnection.setTrade(hoveredTrade?.status === "Closed" ? hoveredTrade : focusedTrade());
-      if (param.time) {
-        stateRef.current.isHovering = true;
-        stateRef.current.lastHoveredTime = param.time;
-        updateLegend(param.time);
-      } else {
-        stateRef.current.isHovering = false;
-        updateLegend();
+      if (!isSyncingCrosshairRef.current && !chartViewportSyncRef.current) {
+        if (!param.time) {
+          stateRef.current.isHovering = false;
+          stateRef.current.lastHoveredTime = null;
+          updateLegend(null);
+        } else if (param.sourceEvent || stateRef.current.isHovering) {
+          stateRef.current.isHovering = true;
+          stateRef.current.lastHoveredTime = param.time;
+          updateLegend(param.time);
+        }
       }
 
       const isSyncedMove = isSyncingCrosshairRef.current;
-      if (!isSyncedMove) {
+      if (!isSyncedMove && !chartViewportSyncRef.current) {
+        const syncedTime = stateRef.current.isHovering ? param.time : null;
         isSyncingCrosshairRef.current = true;
         try {
-          const candle = findPointByTime(fullDataRef.current, param.time);
+          const candle = findPointByTime(fullDataRef.current, syncedTime);
           applySyncedCrosshair(
             volumeChartRef.current,
             volumeSeriesRef.current,
-            param.time,
+            syncedTime,
             candle?.volume
           );
-          if (param.time) {
+          if (syncedTime) {
             const macdPoint = findPointByTime(
               fullMacdDataRef.current,
-              param.time
+              syncedTime
             );
             applySyncedCrosshair(
               subChartRef.current,
               macdLineSeriesRef.current,
-              param.time,
+              syncedTime,
               macdPoint?.macd ?? 0
             );
           } else {
@@ -4317,16 +4361,16 @@ export function MarketMasterPage() {
     applyIndicatorSelectionStyles();
 
     const subCrosshairMoveHandler = (param) => {
+      if (isSyncingCrosshairRef.current || chartViewportSyncRef.current || isCrosshairRefreshEcho(param)) return;
       if (param.time) {
         stateRef.current.isHovering = true;
         stateRef.current.lastHoveredTime = param.time;
         updateLegend(param.time);
       } else {
         stateRef.current.isHovering = false;
-        updateLegend();
+        stateRef.current.lastHoveredTime = null;
+        updateLegend(null);
       }
-
-      if (isSyncingCrosshairRef.current || isCrosshairRefreshEcho(param)) return;
 
       isSyncingCrosshairRef.current = true;
       try {
@@ -4488,10 +4532,16 @@ export function MarketMasterPage() {
     volumeSeriesRef.current = volumeSeries;
 
     const crosshairMoveHandler = (param) => {
-      if (isSyncingCrosshairRef.current || isCrosshairRefreshEcho(param)) return;
-      stateRef.current.isHovering = Boolean(param.time);
-      if (param.time) stateRef.current.lastHoveredTime = param.time;
-      updateLegend(param.time);
+      if (isSyncingCrosshairRef.current || chartViewportSyncRef.current || isCrosshairRefreshEcho(param)) return;
+      if (param.time) {
+        stateRef.current.isHovering = true;
+        stateRef.current.lastHoveredTime = param.time;
+        updateLegend(param.time);
+      } else {
+        stateRef.current.isHovering = false;
+        stateRef.current.lastHoveredTime = null;
+        updateLegend(null);
+      }
 
       isSyncingCrosshairRef.current = true;
       try {
@@ -4593,6 +4643,13 @@ export function MarketMasterPage() {
 
     const nextCandle = fullDataRef.current[currentIndex];
     if (!automaticRunRef.current?.suppress) {
+      if (typeof stateRef !== "undefined" && stateRef.current) {
+        stateRef.current.isHovering = false;
+        stateRef.current.lastHoveredTime = null;
+      }
+      if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+      subChartRef.current?.clearCrosshairPosition?.();
+      if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
       const window = chartWindowRef.current;
       if (currentIndex < window.from || currentIndex > window.to || currentIndex + 1 - window.from > CHART_WINDOW_BARS) {
         syncDisplayedData(fullDataRef.current, currentIndex + 1, true, true);
@@ -4826,6 +4883,13 @@ export function MarketMasterPage() {
     const sameSession = token.session === dataSessionRef.current;
     try {
       if (sameSession && isBacktestModeRef.current && seriesRef.current) {
+        if (typeof stateRef !== "undefined" && stateRef.current) {
+          stateRef.current.isHovering = false;
+          stateRef.current.lastHoveredTime = null;
+        }
+        if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+        subChartRef.current?.clearCrosshairPosition?.();
+        if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
         syncDisplayedData(fullDataRef.current, currentIndexRef.current, true, true);
         updateAutomaticSegmentsAfterCandle();
         setCurrentIndex(currentIndexRef.current);
@@ -5847,7 +5911,11 @@ export function MarketMasterPage() {
       disableAutomaticDrawings();
       resetSupportResistance();
       resetFairValueGaps();
+      stateRef.current.isHovering = false;
       stateRef.current.lastHoveredTime = null;
+      if (typeof chartRef !== "undefined") chartRef.current?.clearCrosshairPosition?.();
+      if (typeof subChartRef !== "undefined") subChartRef.current?.clearCrosshairPosition?.();
+      if (typeof volumeChartRef !== "undefined") volumeChartRef.current?.clearCrosshairPosition?.();
       currentIndexRef.current = startIndex + 1;
       setCurrentIndex(startIndex + 1);
       setAutomaticRun(null);
